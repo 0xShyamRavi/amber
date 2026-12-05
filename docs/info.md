@@ -9,12 +9,15 @@ You can also include images in this folder and reference them in the markdown. E
 
 ## How it works
 
-Explain how your project works
+Placeholder design used to validate the Tiny Tapeout build flow. An 8-bit synchronous counter drives `uo_out`.
+When `ui_in[0]` (COUNT_EN) is high the counter increments each clock. When `ui_in[1]` (LOAD) is high the counter
+is loaded from `uio_in` (LOAD has priority over COUNT_EN). `rst_n` clears the counter to 0.
 
 ## How to test
 
-Explain how to use your project
+Hold `rst_n` low for a few cycles, then release it. Set `ui_in[0]` high and observe `uo_out` count up.
+Put a value on `uio_in` and pulse `ui_in[1]` to load it.
 
 ## External hardware
 
-List external hardware used in your project (e.g. PMOD, LED display, etc), if any
+None.
