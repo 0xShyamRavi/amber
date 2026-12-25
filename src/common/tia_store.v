@@ -19,13 +19,17 @@ module tia_store #(
       always @(posedge clk) if (en) m <= d;
     end else if (LATCH == 1) begin : g_lat
       wire g = ~clk & en;
+      /* verilator lint_off LATCH */  // intentional latch
       always @* if (g) m = d;
+      /* verilator lint_on LATCH */
     end else begin : g_latr
       // LATCH = 2: gate from a registered enable (not a clock net); wdata must hold for the
       // clock after the write strobe
       reg e;
       always @(posedge clk) e <= en;
+      /* verilator lint_off LATCH */  // intentional latch
       always @* if (e) m = d;
+      /* verilator lint_on LATCH */
     end
   endgenerate
 endmodule

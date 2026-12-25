@@ -5,7 +5,7 @@
 set -uo pipefail
 cd "$(dirname "$0")/../.."
 out=test/unit/build; mkdir -p "$out"
-rtl=$(find src -name '*.v' -not -path 'src/macros/*' -not -name 'project.v')
+rtl=$(sed -n '/source_files:/,/^pinout:/s|^ *- "\(.*\)"|src/\1|p' info.yaml)
 models=$(ls test/models/*.v)
 filter=${1:-}; pass=0; fail=0
 t() {  # testbench [PARAM=value ...]

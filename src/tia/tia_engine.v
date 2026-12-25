@@ -310,15 +310,21 @@ module tia_engine (clk, rst_n, start, halt_req, halt_ack, cfg_we, cfg_addr, cfg_
             sg13cmos5l_lgcp_1 u_icg (.GCLK(gate), .CLK(clk), .GATE(wen_d[s*WIN + w]));
           end else begin : g_and
             reg en_l;
+            /* verilator lint_off LATCH */  // intentional latch
             always @* if (~clk) en_l = wen_d[s*WIN + w];
+            /* verilator lint_on LATCH */
             assign gate = clk & en_l;
           end
           (* keep *) reg [RW-1:0] m;
+          /* verilator lint_off LATCH */  // intentional latch
           always @* if (gate) m = stg;
+          /* verilator lint_on LATCH */
           assign q = m;
           if (CPRE) begin : g_c1
             (* keep *) reg [NC*CSW-1:0] mc;
+            /* verilator lint_off LATCH */  // intentional latch
             always @* if (gate) mc = stgc;
+            /* verilator lint_on LATCH */
             assign qc = mc;
           end
         end else begin : g_ff
