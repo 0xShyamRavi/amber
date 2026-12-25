@@ -19,7 +19,7 @@ module tb_tia_top;
   always #5 clk = ~clk;
   tia_top #(.WIN(WIN), .CFGL(CFGL), .NPSV(NPSV), .KEEPH(KEEPH), .ICG(ICG)) dut (.clk(clk), .rst_n(rst_n), .start(start), .halt_req(halt_req), .halt_ack(halt_ack),
     .cfg_we(cfg_we), .cfg_addr(cfg_addr), .cfg_wdata(cfg_wdata), .ev_in(ev_in), .ftag(ftag),
-    .fne(fne), .ext(ext), .ovf_clr(ovf_clr), .act_a(act_a), .act_b(act_b), .fire_valid(fire_valid),
+    .fne(fne), .ext(ext), .heads(144'd0), .push_tag(), .txn(), .ovf_clr(ovf_clr), .act_a(act_a), .act_b(act_b), .fire_valid(fire_valid),
     .cur_state(cur_state), .ready(ready), .busy(busy), .push_data(push_data), .pop(pop),
     .push(push), .cmd(cmd), .setctx(setctx), .ctxv(ctxv), .ev_ovf(ev_ovf));
   task cfg(input integer a, input [63:0] d);

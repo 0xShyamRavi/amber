@@ -6,12 +6,14 @@
 //           combinational (the fabric sits next to the TIA)
 // Command side (TIA outputs, per slot: one-hot pop / push / cmd strobes on 32 targets, push data):
 //   pop  targets 0..NF-1 -> FIFO pool pop (OR over slots)
-//   push targets 0..NF-1 -> FIFO pool push (OR over slots); entry = {tag = slot, push data}; with two
+//   push targets 0..NF-1 -> FIFO pool push (OR over slots); entry = {push tag, push data}; with two
 //                           slots pushing the same FIFO in one clock the lower slot wins
 //   cmd  targets 0..31   -> 32 command lines (OR over slots)
+//   txn  {rewind, release, drop, commit} x FIFOs 0-3 -> pool transaction strobes (OR over slots)
 // Event side (inputs of the TIA):
 //   ev_in[63:0]  = {pad, misc[NME], selected GPIO/codec events[NSEL], FIFO not-empty[NF], operator events[NOE]}
-//   fne[15:0], ftag[63:0] = FIFO not-empty and head tags; ext[63:0] = 4 FIFO head bytes, 2 x 16-bit captures
+//   fne[15:0], ftag[63:0] = FIFO not-empty and head tags; ext[63:0] = 2 x 16-bit captures,
+//   4 FIFO head bytes (the head bytes come straight from the pool, without the register)
 module tia_fabric #(
   parameter SLOTS = 4,
   parameter NF    = 12,
@@ -26,6 +28,9 @@ module tia_fabric #(
   input                    clk, rst_n,
   input  [SLOTS*32-1:0]    t_pop, t_push, t_cmd,
   input  [SLOTS*8-1:0]     t_push_data,
+  input  [SLOTS*4-1:0]     t_push_tag,
+  input  [SLOTS*16-1:0]    t_txn,
+  output [15:0]            f_txn,
   output [NF-1:0]          f_push, f_pop,
   output [NF*12-1:0]       f_din,
   output [31:0]            cmd,
@@ -43,16 +48,18 @@ module tia_fabric #(
 );
   // ---- command side
   reg [31:0] o_pop, o_push, o_cmd;
+  reg [15:0] o_txn;
   reg [NF*12-1:0] din;
   integer s, f;
   always @* begin
-    o_pop = 0; o_push = 0; o_cmd = 0; din = 0;
+    o_pop = 0; o_push = 0; o_cmd = 0; o_txn = 0; din = 0;
     for (s = SLOTS - 1; s >= 0; s = s - 1) begin
       o_pop  = o_pop  | t_pop [s*32 +: 32];
       o_push = o_push | t_push[s*32 +: 32];
       o_cmd  = o_cmd  | t_cmd [s*32 +: 32];
+      o_txn  = o_txn  | t_txn [s*16 +: 16];
       for (f = 0; f < NF; f = f + 1)
-        if (t_push[s*32 + f]) din[f*12 +: 12] = {s[3:0], t_push_data[s*8 +: 8]};
+        if (t_push[s*32 + f]) din[f*12 +: 12] = {t_push_tag[s*4 +: 4], t_push_data[s*8 +: 8]};
     end
   end
   // ---- event select (item 5)
@@ -79,9 +86,9 @@ module tia_fabric #(
       end
     end
   endgenerate
-  wire [63:0] ext_w = {caps, f_dout[36 +: 8], f_dout[24 +: 8], f_dout[12 +: 8], f_dout[0 +: 8]};
-  localparam NO = 2 * NF + NF * 12 + 64 + 16 + 64 + 64;
-  wire [NO-1:0] w = {o_pop[NF-1:0], o_push[NF-1:0], din, ev_w, fne_w, ftag_w, ext_w};
+  assign ext[31:0] = {f_dout[36 +: 8], f_dout[24 +: 8], f_dout[12 +: 8], f_dout[0 +: 8]};
+  localparam NO = 16 + 2 * NF + NF * 12 + 64 + 16 + 64 + 32;
+  wire [NO-1:0] w = {o_txn, o_pop[NF-1:0], o_push[NF-1:0], din, ev_w, fne_w, ftag_w, caps};
   wire [NO-1:0] q;
   generate
     if (REG) begin : g_r
@@ -99,5 +106,5 @@ module tia_fabric #(
       assign cmd = o_cmd;
     end
   endgenerate
-  assign {f_pop, f_push, f_din, ev_in, fne, ftag, ext} = q;
+  assign {f_txn, f_pop, f_push, f_din, ev_in, fne, ftag, ext[63:32]} = q;
 endmodule

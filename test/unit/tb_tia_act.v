@@ -15,9 +15,10 @@ module tb_tia_act;
   wire [SLOTS*32-1:0] pop, push, cmd, evclr;
   wire [SLOTS-1:0] setctx;
   wire [SLOTS*5-1:0] ctxv;
+  reg [143:0] heads = 0; wire [SLOTS*4-1:0] ptag; wire [SLOTS*16-1:0] txn;
   always #5 clk = ~clk;
-  tia_act #(.SLOTS(SLOTS), .W(W), .PART(0)) dut (.clk(clk), .rst_n(rst_n), .fire(fire),
-    .act_a(act_a), .act_b(act_b), .ext(ext), .regs(regs), .flags(flags), .push_data(push_data),
+  tia_act #(.SLOTS(SLOTS), .W(W), .NF(12)) dut (.clk(clk), .rst_n(rst_n), .fire(fire),
+    .act_a(act_a), .act_b(act_b), .ext(ext), .heads(heads), .push_tag(ptag), .txn(txn), .regs(regs), .flags(flags), .push_data(push_data),
     .pop(pop), .push(push), .cmd(cmd), .evclr(evclr), .setctx(setctx), .ctxv(ctxv));
 
   reg [W-1:0] m [0:SLOTS-1][0:7];
@@ -28,7 +29,7 @@ module tb_tia_act;
   endfunction
   // one action on slot s, then compare every register of every slot with the model
   task act(input integer sl, input [19:0] a, input [7:0] b);
-    reg [W-1:0] x, y; reg [3:0] op; integer sh, i, k;
+    reg [W-1:0] x, y, pdw; reg [3:0] op, tgw; reg [31:0] pw, uw, cw; reg [15:0] tw; reg [11:0] h; integer sh, i, k;
     begin
       @(negedge clk);
       fire = 0; fire[sl] = 1; act_a[sl*20 +: 20] = a; act_b[sl*8 +: 8] = b;
@@ -36,14 +37,37 @@ module tb_tia_act;
       x = m[sl][a[14:12]];
       y = a[19] ? a[7:0] : (a[11] ? ext[a[10:8]*W +: W] : m[sl][a[10:8]]);
       sh = y % W;
+      h = heads[(op == 9 ? a[3:0] : a[11:8])*12 +: 12];
       case (op)
         1: m[sl][a[14:12]] = y;           2: m[sl][a[14:12]] = x + y;
         3: m[sl][a[14:12]] = x - y;       4: m[sl][a[14:12]] = x & y;
         5: m[sl][a[14:12]] = x | y;       6: m[sl][a[14:12]] = x ^ y;
         7: m[sl][a[14:12]] = x << sh;     8: m[sl][a[14:12]] = x >> sh;
+        9: m[sl][a[14:12]] = h[7:0];
         default: ;
       endcase
+      // expected strobes and push entry
+      pw = 0; uw = 0; cw = 0; tw = 0; tgw = sl;
+      pdw = m[sl][a[14:12]];
+      case (op)
+        9:  pw[a[3:0]] = 1;
+        10: if (a[19]) begin uw[a[11:8]] = 1; tgw = a[14:12]; pdw = a[7:0]; end
+            else begin uw[a[3:0]] = 1; tgw = a[7:4]; pdw = y; end
+        11: begin pw[a[11:8]] = 1; uw[a[3:0]] = 1; tgw = a[12] ? h[11:8] : a[7:4]; pdw = h[7:0]; end
+        12: tw[4*a[13:12] + a[1:0]] = 1;
+        13: cw[a[4:0]] = 1;
+        14: cw[a[4] ? a[3:0] : 15 + a[3:0]] = 1;
+        default: ;
+      endcase
+      if (b[7:5] == 1) pw[b[4:0]] = 1;
+      if (b[7:5] == 2) uw[b[4:0]] = 1;
+      if (b[7:5] == 3) cw[b[4:0]] = 1;
       #1;
+      if (pop[sl*32 +: 32] !== pw || push[sl*32 +: 32] !== uw || cmd[sl*32 +: 32] !== cw || txn[sl*16 +: 16] !== tw) begin
+        $display("FAIL strobes a %h b %h: pop %h %h push %h %h cmd %h %h txn %h %h", a, b, pop[sl*32 +: 32], pw,
+          push[sl*32 +: 32], uw, cmd[sl*32 +: 32], cw, txn[sl*16 +: 16], tw); errors = errors + 1; end
+      if (uw != 0 && (push_data[sl*W +: W] !== pdw || ptag[sl*4 +: 4] !== tgw)) begin
+        $display("FAIL push entry a %h b %h: %h %h want %h %h", a, b, ptag[sl*4 +: 4], push_data[sl*W +: W], tgw, pdw); errors = errors + 1; end
       if (b[7:5] == 2 && push[sl*32 + b[4:0]] !== 1'b1) begin $display("FAIL push strobe"); errors = errors + 1; end
       if (b[7:5] == 1 && pop[sl*32 + b[4:0]] !== 1'b1) begin $display("FAIL pop strobe"); errors = errors + 1; end
       if (b[7:5] == 7 && (setctx[sl] !== 1'b1 || ctxv[sl*5 +: 5] !== b[4:0])) begin $display("FAIL setctx"); errors = errors + 1; end
@@ -66,9 +90,21 @@ module tb_tia_act;
       act(s, A(5'h11, r, 0, 0), 0);                      // movi rX, 0 (registers have no reset)
     chk = 1;
     for (r = 0; r < 8; r = r + 1) ext[r*W +: W] = $urandom;
-    for (t = 0; t < 300; t = t + 1)
-      act($urandom % SLOTS, A({1'($urandom % 2), 4'($urandom % 10)}, $urandom % 8, $urandom % 16, $urandom % 256),
-          {3'($urandom % 8 == 0 ? 2 : ($urandom % 8 == 1 ? 1 : 0)), 5'($urandom % 32)});
+    for (t = 0; t < 4000; t = t + 1) begin : rnd
+      reg [19:0] a; reg [7:0] b;
+      heads = {$urandom, $urandom, $urandom, $urandom, $urandom};
+      a = $urandom; b = $urandom;
+      if (a[18:15] == 9 || a[18:15] == 10 && !a[19] || a[18:15] == 11) a[3:0] = $urandom % 12;   // legal FIFOs
+      if (a[18:15] == 10 && a[19] || a[18:15] == 11) a[11:8] = $urandom % 12;
+      if (a[18:15] == 12) a[3:2] = 0;
+      if (a[18:15] == 14 && a[3:0] == 15) a[3:0] = 0;
+      if (b[7:5] == 2 && (a[18:15] == 10 || a[18:15] == 11)) b = 0;                              // one push path
+      if (b[7:5] == 4 || b[7:5] == 5) b = 0;                                                      // flags: below
+      act($urandom % SLOTS, a, b);
+    end
+    // check values of design input 01, section 4
+    if (A(9, 3, 0, 8) != 20'h4b008 || A(10, 0, 3, 8'h59) != 20'h50359 || A(26, 3, 9, 8'hd2) != 20'hd39d2) begin
+      $display("FAIL encoding"); errors = errors + 1; end
     // flags
     act(1, 0, {3'd4, 5'd3}); act(1, 0, {3'd4, 5'd6});
     if (flags[1*8 +: 8] !== 8'b0100_1000) begin $display("FAIL flags %b", flags[15:8]); errors = errors + 1; end

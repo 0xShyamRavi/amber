@@ -26,6 +26,7 @@ module tia_top #(
   input  [63:0]             ftag,         // FIFO head tags (16 x 4)
   input  [15:0]             fne,          // FIFO not empty
   input  [63:0]             ext,          // external ALU sources (8 x 8)
+  input  [143:0]            heads,        // FIFO head entries (12 x {tag, data}), from the pool
   input                     ovf_clr,
   output [SLOTS*20-1:0]     act_a,
   output [SLOTS*8-1:0]      act_b,
@@ -34,6 +35,8 @@ module tia_top #(
   output [SLOTS-1:0]        ready,
   output                    busy,
   output [SLOTS*8-1:0]      push_data,
+  output [SLOTS*4-1:0]      push_tag,
+  output [SLOTS*16-1:0]     txn,          // per slot {rewind, release, drop, commit} for FIFOs 0-3
   output [SLOTS*32-1:0]     pop, push, cmd,
   output [SLOTS-1:0]        setctx,
   output [SLOTS*5-1:0]      ctxv,
@@ -69,13 +72,13 @@ module tia_top #(
   end endgenerate
 
   generate if (USE_ACT) begin : g_act
-  tia_act #(.SLOTS(SLOTS), .W(8), .PART(0)) u_act (
+  tia_act #(.SLOTS(SLOTS), .W(8)) u_act (
     .clk(clk), .rst_n(rst_n), .fire(fire_valid), .act_a(act_a), .act_b(act_b), .ext(ext),
-    .regs(regs), .flags(flags), .push_data(push_data), .pop(pop), .push(push), .cmd(cmd),
+    .heads(heads), .push_tag(push_tag), .txn(txn), .regs(regs), .flags(flags), .push_data(push_data), .pop(pop), .push(push), .cmd(cmd),
     .evclr(evclr_s), .setctx(setctx), .ctxv(ctxv));
   end else begin : g_noact
     assign regs = {SLOTS{ext}}; assign flags = ext[SLOTS*8-1:0]; assign evclr_s = 0;
-    assign push_data = 0; assign pop = 0; assign push = 0; assign cmd = 0; assign setctx = 0;
+    assign push_data = 0; assign push_tag = 0; assign txn = 0; assign pop = 0; assign push = 0; assign cmd = 0; assign setctx = 0;
     assign ctxv = 0;
   end endgenerate
 
