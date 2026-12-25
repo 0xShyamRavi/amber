@@ -41,6 +41,7 @@ module fifo_pool #(
   input  [NF-1:0]         pop,
   output [NF*12-1:0]      dout,
   output [NF-1:0]         empty,
+  output [NF-1:0]         head_land,        // a new head becomes valid at the end of this clock (SKID = 1)
   input  [NF-1:0]         wcommit, wdrop, rrelease, rrewind
 );
   localparam AW    = MODE ? 11 : 10;          // entry address
@@ -158,6 +159,7 @@ module fifo_pool #(
       assign raddr_e[f*AW +: AW] = (base & ~mask) | (rd[AW-1:0] & mask);
       assign dout[f*12 +: 12] = sk0;
       assign empty[f] = cnt == 0;
+      assign head_land[f] = do_land;
 
       always @(posedge clk or negedge rst_n)
         if (!rst_n) begin cnt <= 0; infl <= 1'b0; end

@@ -38,6 +38,7 @@ t tb_tia_fabric
 t tb_tia_act SLOTS=4 W=8
 t tb_tia_events NEV=16 MODE=1 OVF=1
 t tb_tia_events NEV=64 MODE=1 OVF=1
+t tb_tia_events NEV=64 MODE=2
 t tb_tia_engine LAYOUT=48 SLOTS=4 WIN=4 K=1 GTM=16 G=80 CFGL=2 ICG=1
 t tb_tia_engine LAYOUT=48 SLOTS=4 WIN=6 K=1 GTM=16 G=80
 t tb_tia_top WIN=4 CFGL=2 "NPSV=32'h08081010" ICG=1

@@ -8,11 +8,11 @@ module tb_tia_fabric;
   reg cwe = 0; reg [3:0] ca = 0; reg [4:0] cd = 0;
   wire [11:0] fpush, fpop; wire [143:0] fdin; wire [31:0] c;
   wire [63:0] ev, ftag, ext; wire [15:0] fne;
-  reg [63:0] txn = 0; wire [15:0] ftxn;
+  reg [11:0] land = 0; reg st = 0; reg [63:0] txn = 0; wire [15:0] ftxn;
   always #5 clk = ~clk;
   tia_fabric dut (.clk(clk), .rst_n(rst_n), .t_pop(pop), .t_push(push), .t_cmd(cmd), .t_push_data(pd), .t_push_tag(16'h9615), .t_txn(txn), .f_txn(ftxn),
     .f_push(fpush), .f_pop(fpop), .f_din(fdin), .cmd(c), .cfg_we(cwe), .cfg_addr(ca), .cfg_wdata(cd),
-    .op_ev(oe), .gp_src(gs), .misc_ev(me), .f_empty(emp), .f_dout(dout), .caps(caps), .ev_in(ev), .ftag(ftag),
+    .op_ev(oe), .gp_src(gs), .misc_ev(me), .f_empty(emp), .f_land(land), .ha_mode(12'h006), .start(st), .f_dout(dout), .caps(caps), .ev_in(ev), .ftag(ftag),
     .ext(ext), .fne(fne));
   integer err = 0, p;
   task chk(input c, input [127:0] m); if (!c) begin $display("FAIL %0s", m); err = err + 1; end endtask
@@ -43,6 +43,12 @@ module tb_tia_fabric;
     // reselect position 3 to source 1
     wsel(3, 1); gs = 32'h0000_0002; @(negedge clk); @(negedge clk);
     chk(ev[47 + 3] && ev[47 + 9] && !ev[47], "event reselect");
+    // FIFO events: 0 and 3 are levels, 1 and 2 report head arrivals
+    emp = 12'hff0; repeat (2) @(negedge clk); chk(ev[38:35] == 4'b1001, "levels, no arrival");
+    land = 12'h00f; @(negedge clk); land = 0; chk(ev[38:35] == 4'b1111, "arrival");
+    @(negedge clk); chk(ev[38:35] == 4'b1001, "arrival is one clock");
+    emp = 12'hffb; st = 1; @(negedge clk); st = 0; chk(ev[38:35] == 4'b0100, "start reports a waiting head");
+    @(negedge clk); chk(ev[38:35] == 4'b0000, "once");
     if (err == 0) $display("PASS tb_tia_fabric"); else $display("FAIL %0d errors", err);
     $finish;
   end

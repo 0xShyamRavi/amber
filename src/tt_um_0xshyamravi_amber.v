@@ -224,6 +224,8 @@ module tt_um_0xshyamravi_amber #(
   wire [127:0] t_pop, t_push, t_cmd;
   wire [31:0]  t_pd;
   wire [15:0]  t_ptag, f_txn;
+  wire [11:0]  ha_mode, q_land;
+  wire [11:0]  q_rewind = q_rw | {8'd0, f_txn[15:12]};
   wire [63:0]  t_txn;
   wire [63:0]  f_ev_in, f_ftag, f_ext;
   wire [15:0]  f_fne;
@@ -234,7 +236,7 @@ module tt_um_0xshyamravi_amber #(
   wire         t_busy;
   tia_top #(.SLOTS(4), .WIN(4), .CFGL(2), .NPSV(32'h08081010), .ICG(ICG)) u_t (.clk(clk), .rst_n(rst_n_s),
     .start(t_start), .halt_req(t_hreq), .halt_ack(t_hack), .cfg_we(we[0]), .cfg_addr({1'b0, ca11}),
-    .cfg_wdata(cw64), .ev_in(f_ev_in), .ftag(f_ftag), .fne(f_fne), .ext(f_ext), .heads(q_dout), .ovf_clr(ovf_clr),
+    .cfg_wdata(cw64), .ev_in(f_ev_in), .ftag(f_ftag), .fne(f_fne), .ext(f_ext), .heads(q_dout), .rewind(q_rewind[3:0]), .ha_mode(ha_mode), .ovf_clr(ovf_clr),
     .act_a(t_act_a), .act_b(t_act_b), .fire_valid(t_fire), .cur_state(t_state), .ready(t_ready),
     .busy(t_busy), .push_data(t_pd), .push_tag(t_ptag), .txn(t_txn), .pop(t_pop), .push(t_push), .cmd(t_cmd), .setctx(t_setctx),
     .ctxv(t_ctxv), .ev_ovf(t_ovf));
@@ -250,7 +252,7 @@ module tt_um_0xshyamravi_amber #(
     .f_push(f_push), .f_pop(f_pop), .f_din(f_din), .cmd(f_cmd),
     .cfg_we(we[0] && ca11[10:4] == 7'h58), .cfg_addr(ca11[3:0]), .cfg_wdata(cw64[4:0]),
     .op_ev(op_ev), .gp_src({c_ev, p_fall, p_rise}), .misc_ev(|q_full),
-    .f_empty(q_empty), .f_dout(q_dout), .caps({t_cap[1], t_cap[0]}),
+    .f_empty(q_empty), .f_land(q_land), .ha_mode(ha_mode), .start(t_start), .f_dout(q_dout), .caps({t_cap[1], t_cap[0]}),
     .ev_in(f_ev_in), .ftag(f_ftag), .ext(f_ext), .fne(f_fne));
 
   // ---------------- FIFO pool ----------------
@@ -260,8 +262,8 @@ module tt_um_0xshyamravi_amber #(
                            s_rx[3][11:0], s_rx[2][11:0], s_rx[1][11:0], s_rx[0][11:0]};
   fifo_pool #(.NF(12), .MODE(0), .TXN(1), .TXNM(12'h00f), .PART(1), .SKID(1)) u_pool (.clk(clk), .rst_n(rst_n_s),
     .cfg_we(we[6] && !ca[4]), .cfg_addr(ca[4:0]), .cfg_wdata(cw), .push(q_push), .din(q_din), .push_ready(q_pr),
-    .full(q_full), .pop(q_pop), .dout(q_dout), .empty(q_empty), .wcommit(q_wc | {8'd0, f_txn[3:0]}),
-    .wdrop(q_wd | {8'd0, f_txn[7:4]}), .rrelease(q_rr | {8'd0, f_txn[11:8]}), .rrewind(q_rw | {8'd0, f_txn[15:12]}));
+    .full(q_full), .pop(q_pop), .dout(q_dout), .empty(q_empty), .head_land(q_land), .wcommit(q_wc | {8'd0, f_txn[3:0]}),
+    .wdrop(q_wd | {8'd0, f_txn[7:4]}), .rrelease(q_rr | {8'd0, f_txn[11:8]}), .rrewind(q_rewind));
   assign q_push = {pm_ev[1], pm_ev[0], t_ev[1][1], t_ev[0][1], h_push[3:0], s_rxv} | f_push;
   generate
     for (k = 0; k < 12; k = k + 1) begin : g_qd

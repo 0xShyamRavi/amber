@@ -28,6 +28,8 @@ module tia_top #(
   input  [63:0]             ext,          // external ALU sources (8 x 8)
   input  [143:0]            heads,        // FIFO head entries (12 x {tag, data}), from the pool
   input                     ovf_clr,
+  input  [3:0]              rewind,       // FIFOs 0-3 are rewound in this clock
+  output [11:0]             ha_mode,      // event positions 35-46 are latched: head-arrival events
   output [SLOTS*20-1:0]     act_a,
   output [SLOTS*8-1:0]      act_b,
   output [SLOTS-1:0]        fire_valid,
@@ -89,13 +91,20 @@ module tia_top #(
     for (s = 0; s < SLOTS; s = s + 1) evclr = evclr | evclr_s[s*32 +: 32];
   end
 
+  // A start forgets every latched event and the overflow flag. Head-arrival events (positions 35 + F) also
+  // forget one that arrives in that clock, on a start (the fabric reports the current heads afresh) and on
+  // a rewind of F (the old head is gone).
+  localparam HA = 35;
+  wire [63:0] ev_mode;
+  wire [63:0] stale = {{(64 - HA - 12){1'b0}}, {12{start}} | {8'd0, rewind}, {HA{1'b0}}};
+  assign ha_mode = ev_mode[HA +: 12];
   generate if (USE_EV) begin : g_ev
   tia_events #(.NEV(64), .MODE(2), .CFGL(CFGL)) u_ev (
-    .clk(clk), .rst_n(rst_n), .ev_in(ev_in), .consume(consume_c[63:0]), .evclr({32'd0, evclr}),
-    .ovf_clr(ovf_clr), .cfg_we(cfg_we && cfg_addr == 12'h500), .cfg_wdata(cfg_wdata),
+    .clk(clk), .rst_n(rst_n), .ev_in(ev_in), .consume(consume_c[63:0]), .evclr({32'd0, evclr} | {64{start}} | stale),
+    .kill(stale), .mode(ev_mode), .ovf_clr(ovf_clr | start), .cfg_we(cfg_we && cfg_addr == 12'h500), .cfg_wdata(cfg_wdata),
     .ev_q(ev_q), .ovf(ovf));
   end else begin : g_noev
-    assign ev_q = ev_in; assign ovf = {63'd0, ^consume_c};
+    assign ev_mode = 64'd0; assign ev_q = ev_in; assign ovf = {63'd0, ^consume_c};
   end endgenerate
   assign ev_ovf = ovf[0];
 endmodule

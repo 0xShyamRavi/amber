@@ -20,7 +20,7 @@ CTRL = 0x910
 READBACK = 0x920
 GLUE = 0xA00 + 16 * 15
 MATCHER = 0xA00 + 16 * 19
-CTRL_HALT, CTRL_GUARD, CTRL_PINS = 1 << 2, 1 << 8, 1 << 9
+CTRL_SOFT_RESET, CTRL_HALT, CTRL_GUARD, CTRL_PINS = 1 << 1, 1 << 2, 1 << 8, 1 << 9
 QUIESCED, GUARD_ERROR, PINS_ON = 1 << 17, 1 << 18, 1 << 19
 
 
@@ -65,8 +65,8 @@ class Host:
         await Timer(3 * SCK_PS, "ps")
         return rx
 
-    async def write(self, addr, data):
-        await self.frame([0x10 | addr >> 8, addr & 0xFF, 7, *data.to_bytes(8, "little")])
+    async def write(self, addr, data, nbytes=8):
+        await self.frame([0x10 | addr >> 8, addr & 0xFF, nbytes - 1, *data.to_bytes(nbytes, "little")])
 
     async def read(self, addr):
         rx = await self.frame([0x20 | addr >> 8, addr & 0xFF, 7] + [0] * 9)
@@ -74,7 +74,7 @@ class Host:
 
 
 async def start(dut):
-    """Reset, halt the engine, put every pin in its plain state, then enable the pins."""
+    """Reset, halt the engine, put every pin in its plain state, soft reset, then enable the pins."""
     cocotb.start_soon(Clock(dut.clk, CLK_PS, "ps").start())
     dut.ena.value = 1
     dut.uio_in.value = 0
@@ -89,6 +89,10 @@ async def start(dut):
         await host.write(GPIO + i, 0)
     for addr in (CODEC, CODEC + 1, PIN_SETCLR):
         await host.write(addr, 0)
+    # soft reset: keeps the configuration, clears what ran on random settings
+    await host.write(CTRL, CTRL_HALT | CTRL_GUARD | CTRL_SOFT_RESET, nbytes=2)
+    await ClockCycles(dut.clk, 16)
+    await host.frame([0x60, 0x00, 0xFF])           # interrupts: mask all, clear all
     await host.write(CTRL, CTRL_HALT | CTRL_GUARD | CTRL_PINS)
     return host
 

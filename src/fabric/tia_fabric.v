@@ -11,7 +11,9 @@
 //   cmd  targets 0..31   -> 32 command lines (OR over slots)
 //   txn  {rewind, release, drop, commit} x FIFOs 0-3 -> pool transaction strobes (OR over slots)
 // Event side (inputs of the TIA):
-//   ev_in[63:0]  = {pad, misc[NME], selected GPIO/codec events[NSEL], FIFO not-empty[NF], operator events[NOE]}
+//   ev_in[63:0]  = {pad, misc[NME], selected GPIO/codec events[NSEL], FIFO events[NF], operator events[NOE]}
+//   FIFO positions (NOE + f): by the event mode bit, the not-empty level (0) or a one-clock pulse when a new
+//   head lands (1); at a TIA start, a head that is already there is reported once more.
 //   fne[15:0], ftag[63:0] = FIFO not-empty and head tags; ext[63:0] = 2 x 16-bit captures,
 //   4 FIFO head bytes (the head bytes come straight from the pool, without the register)
 module tia_fabric #(
@@ -41,6 +43,9 @@ module tia_fabric #(
   input  [NSRC-1:0]        gp_src,    // GPIO rise / fall and codec events
   input  [NME-1:0]         misc_ev,
   input  [NF-1:0]          f_empty,
+  input  [NF-1:0]          f_land,    // a new head lands at the end of this clock
+  input  [NF-1:0]          ha_mode,   // 1: position NOE + f carries head arrivals
+  input                    start,     // TIA start pulse
   input  [NF*12-1:0]       f_dout,
   input  [31:0]            caps,
   output [63:0]            ev_in, ftag, ext,
@@ -74,7 +79,8 @@ module tia_fabric #(
   endgenerate
   // ---- event side
   localparam NEV = NOE + NF + NSEL + NME;
-  wire [63:0] ev_w = {{(64 - NEV){1'b0}}, misc_ev, gsel, ~f_empty, op_ev};
+  wire [NF-1:0] fev = (ha_mode & (f_land | (~f_empty & {NF{start}}))) | (~ha_mode & ~f_empty);
+  wire [63:0] ev_w = {{(64 - NEV){1'b0}}, misc_ev, gsel, fev, op_ev};
   wire [15:0] fne_w = {{(16 - NF){1'b0}}, ~f_empty};
   wire [63:0] ftag_w;
   generate
