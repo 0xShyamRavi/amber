@@ -8,9 +8,15 @@ tt_submission
 src/user_config.json
 src/config_merged.json
 test/sim_build
-test/__pycache__/
+__pycache__/
 test/results.xml
 test/gate_level_netlist.v
 
 # Local clone of tt-support-tools
 tt/
+.venv/
+
+# Local exploration work, run directories and version snapshots
+explore/
+LOCAL_FLOW.md
+test/unit/build/

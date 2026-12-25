@@ -3,7 +3,7 @@ project:
   title:        "Amber"      # Project title
   author:       "Shyam"      # Your name
   discord:      ""      # Your discord username, for communication and automatically assigning you a Tapeout role (optional)
-  description:  "Placeholder 8-bit counter (CI smoke test for protocol emulator ASIC)"      # One line description of what your project does
+  description:  "Programmable protocol emulator: a triggered-instruction engine, stream operators and a crossbar, loaded over SPI"      # One line description of what your project does
   language:     "Verilog" # other examples include SystemVerilog, Amaranth, VHDL, etc
   clock_hz:     60000000       # Clock frequency in Hz (or 0 if not applicable)
 
@@ -17,40 +17,76 @@ project:
   # Source files must be in ./src and you must list each source file separately, one per line.
   # Don't forget to also update `PROJECT_SOURCES` in test/Makefile.
   source_files:
-    - "project.v"
+    - "tt_um_0xshyamravi_amber.v"
+    - "common/tia_store.v"
+    - "common/tia_prio.v"
+    - "common/tia_onehot_mux.v"
+    - "operators/op_cfg.v"
+    - "operators/op_timer.v"
+    - "operators/op_presc.v"
+    - "operators/op_serdes.v"
+    - "operators/op_run.v"
+    - "operators/op_glue.v"
+    - "operators/op_tfsm.v"
+    - "operators/op_tfsm_ix.v"
+    - "operators/op_lin.v"
+    - "operators/op_pm.v"
+    - "operators/op_lmux.v"
+    - "xbar/xbar.v"
+    - "fifo_pool/fifo_pool.v"
+    - "host_spi/host_spi.v"
+    - "fabric/tia_fabric.v"
+    - "pins/amber_pins.v"
+    - "pins/gpio_bank.v"
+    - "pins/gpio_pin.v"
+    - "pins/pair_codec.v"
+    - "pins/pair_codecs.v"
+    - "pins/pin_setclr.v"
+    - "config/amber_cfg.v"
+    - "config/cfg_bus.v"
+    - "control/amber_ctrl.v"
+    - "tia/tia_top.v"
+    - "tia/tia_engine.v"
+    - "tia/tia_rule_mem.v"
+    - "tia/tia_regcmp.v"
+    - "tia/tia_act.v"
+    - "tia/tia_rf.v"
+    - "tia/tia_alu.v"
+    - "tia/tia_adec.v"
+    - "tia/tia_events.v"
 
 # The pinout of your project. Leave unused pins blank. DO NOT delete or add any pins.
 # This section is for the datasheet/website. Use descriptive names (e.g., RX, TX, MOSI, SCL, SEG_A, etc.).
 pinout:
   # Inputs
-  ui[0]: "COUNT_EN"
-  ui[1]: "LOAD"
-  ui[2]: ""
-  ui[3]: ""
-  ui[4]: ""
-  ui[5]: ""
-  ui[6]: ""
-  ui[7]: ""
+  ui[0]: "host SPI SCK"
+  ui[1]: "host SPI CS_N"
+  ui[2]: "host SPI MOSI"
+  ui[3]: "protocol in 0"
+  ui[4]: "protocol in 1"
+  ui[5]: "protocol in 2"
+  ui[6]: "protocol in 3"
+  ui[7]: "protocol in 4"
 
   # Outputs
-  uo[0]: "COUNT[0]"
-  uo[1]: "COUNT[1]"
-  uo[2]: "COUNT[2]"
-  uo[3]: "COUNT[3]"
-  uo[4]: "COUNT[4]"
-  uo[5]: "COUNT[5]"
-  uo[6]: "COUNT[6]"
-  uo[7]: "COUNT[7]"
+  uo[0]: "protocol out 0"
+  uo[1]: "protocol out 1"
+  uo[2]: "protocol out 2"
+  uo[3]: "protocol out 3"
+  uo[4]: "protocol out 4"
+  uo[5]: "protocol out 5"
+  uo[6]: "protocol out 6"
+  uo[7]: "host SPI MISO"
 
   # Bidirectional pins
-  uio[0]: "LOAD_VAL[0]"
-  uio[1]: "LOAD_VAL[1]"
-  uio[2]: "LOAD_VAL[2]"
-  uio[3]: "LOAD_VAL[3]"
-  uio[4]: "LOAD_VAL[4]"
-  uio[5]: "LOAD_VAL[5]"
-  uio[6]: "LOAD_VAL[6]"
-  uio[7]: "LOAD_VAL[7]"
+  uio[0]: "protocol io 0"
+  uio[1]: "protocol io 1"
+  uio[2]: "protocol io 2"
+  uio[3]: "protocol io 3"
+  uio[4]: "protocol io 4"
+  uio[5]: "protocol io 5"
+  uio[6]: "protocol io 6"
+  uio[7]: "protocol io 7"
 
 # Do not change!
 yaml_version: 6
