@@ -15,17 +15,21 @@
 //                (the rule region is a cfg address range).
 //   op 2 READ    header as WRITE, one turnaround byte, then words of L bytes from cfg_rdata
 //                (cfg_re strobes one clock; cfg_rdata is sampled RLAT clocks later).
-//   op 3 PUSH    x = port; byte1 = tag (low 4 bits); then data bytes, each pushed with that tag.
+//   op 3 PUSH    x = port (0..NPU-1); byte1 = tag (low 4 bits); then data bytes, each pushed with that tag.
 //                The entry waits in a holding register until push_ready; a byte that arrives while
-//                the holding register is still full sets the port's overflow flag.
+//                the holding register is still full sets the port's overflow flag. Ports NPU..NP-1 do
+//                not exist: the bytes are ignored and that overflow flag is set. x >= NP: ignored.
 //   op 4 POP     x = port; one turnaround byte; then 2 bytes per entry: {valid, 3'b0, tag[3:0]}, data.
-//                The pop strobes when the first byte of an entry is loaded (if the port is not empty).
+//                The pop strobes when the first byte of a valid entry has been sent, so a frame that
+//                ends after a data byte loses nothing. x >= NP reads as empty.
 //   op 5 STATUS  one turnaround byte; then: irq_pending, irq_mask, not-empty[7:0], full[7:0],
 //                overflow[7:0].
 //   op 6 IRQCTL  byte1 = mask (written); byte2 = write-1-to-clear pending bits.
-// IRQ: pending[i] sets on a rising irq_src[i]; irq = |(pending & mask) (registered).
+// IRQ: pending[i] sets on a rising irq_src[i]; irq = |(pending & mask) (registered). While CS_N is high,
+// MISO carries the same value; a frame drives data from its first clock.
 module host_spi #(
   parameter NP = 8,            // host-side FIFO ports
+  parameter NPU = 4,           // push ports that exist
   parameter RLAT = 2           // cfg read latency (clocks)
 ) (
   input                 clk, rst_n,
@@ -90,6 +94,7 @@ module host_spi #(
   reg [63:0]   rbuf;
   reg [2:0]    popst;               // POP: byte phase within an entry
   wire [11:0]  pe = pop_data[x[PW-1:0]*12 +: 12];
+  wire         p_ok = x < NP && !empty[x[PW-1:0]];
   reg [11:0]   pbuf;
   reg          pvalid;
 
@@ -144,19 +149,19 @@ module host_spi #(
           end
           4'd3: begin
             if (nbyte == 1) tag <= rx;
-            else begin
+            else if (x < NPU) begin
               if (hv && !h_acc) ovf[x[PW-1:0]] <= 1'b1;
               else begin hv <= 1'b1; hp <= x[PW-1:0]; hd <= {tag[3:0], rx}; end
-            end
+            end else if (x < NP) ovf[x[PW-1:0]] <= 1'b1;
           end
           4'd4: begin
             if (popst == 0) begin
-              tx <= {!empty[x[PW-1:0]], 3'b000, pe[11:8]};
-              pbuf <= pe; pvalid <= !empty[x[PW-1:0]];
-              if (!empty[x[PW-1:0]]) pop[x[PW-1:0]] <= 1'b1;
+              tx <= {p_ok, 3'b000, pe[11:8]};
+              pbuf <= pe; pvalid <= p_ok;
               popst <= 1;
             end else begin
               tx <= pbuf[7:0]; popst <= 0;
+              if (pvalid) pop[x[PW-1:0]] <= 1'b1;             // the tag byte is out
             end
           end
           4'd5: begin
@@ -178,6 +183,8 @@ module host_spi #(
       end
       // cfg address auto-increment after a write strobe
       if (cfg_we && op == 4'd1) cfg_addr <= cfg_addr + 1'b1;
+      // idle: MISO is the interrupt line
+      if (!active) miso <= |(pend & mask);
     end
   assign miso_oe = active;
 endmodule

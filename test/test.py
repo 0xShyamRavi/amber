@@ -12,14 +12,16 @@ CLK_PS = 16_666          # 60 MHz
 SCK_PS = 6 * CLK_PS      # host SPI bit time (the limit is 4 clocks)
 
 XBAR = 0x800             # word n: source row of column n
-GPIO = 0x900             # six words, 4 bits per pin
+LOCAL_MUX = 0x8C8        # 34 selects of 3 bits, packed into 16-bit words
+GPIO = 0x900             # words 0-4: 4 bits per pin; word 6: uio output invert
 PIN_SETCLR = 0x907
 CODEC = 0x908
 CTRL = 0x910
 READBACK = 0x920
+GLUE = 0xA00 + 16 * 15
 MATCHER = 0xA00 + 16 * 19
-CTRL_HALT = 1 << 2
-QUIESCED = 1 << 17
+CTRL_HALT, CTRL_GUARD, CTRL_PINS = 1 << 2, 1 << 8, 1 << 9
+QUIESCED, GUARD_ERROR, PINS_ON = 1 << 17, 1 << 18, 1 << 19
 
 
 class Host:
@@ -72,7 +74,7 @@ class Host:
 
 
 async def start(dut):
-    """Reset, halt the engine, and put every pin in its plain state."""
+    """Reset, halt the engine, put every pin in its plain state, then enable the pins."""
     cocotb.start_soon(Clock(dut.clk, CLK_PS, "ps").start())
     dut.ena.value = 1
     dut.uio_in.value = 0
@@ -81,11 +83,13 @@ async def start(dut):
     await ClockCycles(dut.clk, 10)
     dut.rst_n.value = 1
     await ClockCycles(dut.clk, 20)
-    await host.write(CTRL, CTRL_HALT)
-    for i in range(6):
+    assert dut.uio_oe.value.to_unsigned() == 0 and dut.uo_out.value.to_unsigned() & 0x7F == 0, "pins driven after reset"
+    await host.write(CTRL, CTRL_HALT | CTRL_GUARD)
+    for i in range(7):
         await host.write(GPIO + i, 0)
     for addr in (CODEC, CODEC + 1, PIN_SETCLR):
         await host.write(addr, 0)
+    await host.write(CTRL, CTRL_HALT | CTRL_GUARD | CTRL_PINS)
     return host
 
 
@@ -94,8 +98,8 @@ async def test_halt_and_status(dut):
     """The engine acknowledges a halt request, and the status word reports it."""
     host = await start(dut)
     status = await host.read(READBACK)
-    assert status & 0x1FF == CTRL_HALT, hex(status)
-    assert status & QUIESCED, hex(status)
+    assert status & 0x1FF == CTRL_HALT | CTRL_GUARD, hex(status)
+    assert status & QUIESCED and status & PINS_ON and not status & GUARD_ERROR, hex(status)
 
 
 @cocotb.test()
@@ -130,3 +134,34 @@ async def test_readback_alignment(dut):
     word = await host.read(READBACK + 5)
     got = tuple(word >> (26 + 4 * i) & 0xF for i in range(3))
     assert got == tags, f"word 5 = {word:016x}: tags {got}, expected {tags}"
+
+
+@cocotb.test()
+async def test_local_muxes(dut):
+    """The local input muxes take their selects over SPI: glue cell g passes its mux input to uo_out[g],
+    and the select picks one of two spill columns, fed by ui_in[3] and ui_in[4]."""
+    host = await start(dut)
+    muxes = (4, 9, 14, 19, 31, 32)                 # input b of glue cells 0-5
+    for g in range(6):
+        cluster = min(g, 4)                        # cells 4 and 5 share the control cluster's columns
+        await host.write(XBAR + 33 + g, 0)         # input a: any known value
+        await host.write(XBAR + 48 + 2 * cluster, 0)
+        await host.write(XBAR + 49 + 2 * cluster, 1)
+        await host.write(XBAR + g, 27 + g)
+
+    async def select(values):
+        packed = sum(v << 3 * m for m, v in zip(muxes, values))
+        for word in range(7):
+            await host.write(LOCAL_MUX + word, packed >> 16 * word & 0xFFFF)
+
+    await select([2] * 6)
+    for g in range(6):
+        await host.write(GLUE + 2 * g, 0xF0F0)     # out = b
+        await host.write(GLUE + 2 * g + 1, 0)
+    for values in ([2, 3, 2, 3, 2, 3], [3, 2, 3, 2, 3, 2], [3] * 6, [2] * 6):
+        await select(values)
+        for pattern in (0b01, 0b10, 0b00):
+            await host.set_inputs(pattern)
+            want = sum((pattern >> v - 2 & 1) << g for g, v in enumerate(values))
+            got = dut.uo_out.value.to_unsigned() & 0x3F
+            assert got == want, f"selects {values}, inputs {pattern:02b}: outputs {got:06b}, expected {want:06b}"
