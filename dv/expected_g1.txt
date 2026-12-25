@@ -1,0 +1,21 @@
+# Tests that check the datasheet and fail on G1 (1786a1f / 2c21840). Test name, then the reason.
+# run.py shows them as "known"; "FIXED" means: remove the line. A design branch is judged with --spec.
+v72_map_mapped_first   DV-01, DV-02 (new): local muxes cannot be written; 0x840-0x879 overwrites the crossbar
+v72_map_reverse        DV-01, DV-02 (new)
+v72_local_mux_write    DV-01 (new)
+v72_xbar_alias         DV-02 (new)
+v77_guard              H6 (approved fix), DV-01
+v70_miso_delay         DV-03 (new): first bit of a byte is one clock later than the datasheet says
+output_latency         DV-04 (new): uio[3:0] take 2 clocks from column to pad, codec off
+codec_se1_event        DV-05 (new): SE1 event is a level
+v80_state_after_load   DV-06 (new): state from before the load survives it
+v75_pop_exact_frames   H1 (approved fix)
+v75_pop_single         H1 (approved fix)
+v75_pop_invalid_port   H3 (approved fix)
+v75_pop_fifo_10_11     R-OP-1 (approved): the matchers push into FIFOs 10 and 11
+v76_push_invalid_port  H3 (approved fix)
+v77_reset_value        H6 (approved fix): guard is 0 after reset
+v77_soft_reset         H5 (approved fix)
+v78_interrupt_on_miso  H4 (approved fix)
+v79_pads_after_reset   H2 (approved fix)
+v81_filter             G-D4 (confirmed)
