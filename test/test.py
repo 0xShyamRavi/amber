@@ -17,6 +17,7 @@ PIN_SETCLR = 0x907
 CODEC = 0x908
 CTRL = 0x910
 READBACK = 0x920
+MATCHER = 0xA00 + 16 * 19
 CTRL_HALT = 1 << 2
 QUIESCED = 1 << 17
 
@@ -117,3 +118,15 @@ async def test_crossbar_pin_to_pin(dut):
         want = sum((pattern >> (col % 5) & 1) << col for col in range(7))
         got = dut.uo_out.value.to_unsigned() & 0x7F
         assert got == want, f"inputs {pattern:05b}: outputs {got:07b}, expected {want:07b}"
+
+
+@cocotb.test()
+async def test_readback_alignment(dut):
+    """Each matcher's tag (a config value) reads back at its documented place in word 5."""
+    host = await start(dut)
+    tags = (0x9, 0x6, 0xD)
+    for i, tag in enumerate(tags):
+        await host.write(MATCHER + 16 * i + 4, tag)
+    word = await host.read(READBACK + 5)
+    got = tuple(word >> (26 + 4 * i) & 0xF for i in range(3))
+    assert got == tags, f"word 5 = {word:016x}: tags {got}, expected {tags}"

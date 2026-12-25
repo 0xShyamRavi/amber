@@ -47,7 +47,7 @@ module xbar #(
         tia_store #(.W(SW), .LATCH(LATCH)) u_sel (
           .clk(clk), .en(cfg_we && cfg_addr == c * N + n), .d(cfg_wdata), .q(s[c*SW +: SW]));
       end
-      wire [CW-1:0] cx = CTXMODE ? ctx_i[n*CW +: CW] : ctx_i[CW-1:0];
+      wire [CW-1:0] cx = ctx_i[(CTXMODE ? n : 0)*CW +: CW];
       wire [SW-1:0] sel = (C > 1) ? s[cx*SW +: SW] : s[SW-1:0];
       assign o[n] = in[sel];
     end

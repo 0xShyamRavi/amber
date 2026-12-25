@@ -288,9 +288,9 @@ module tt_um_0xshyamravi_amber #(
   assign rd_words = {
     {s_rx[3], s_rx[2]},                                                                    // 7
     {s_rx[1], s_rx[0]},                                                                    // 6
-    {20'd0, f_so, f_ev, pm_tag[2], pm_tag[1], pm_tag[0], pm_ev, ln_ev, pm_cb, pm_cm, g_so,
+    {21'd0, f_so, f_ev, pm_tag[2], pm_tag[1], pm_tag[0], pm_ev, ln_ev, pm_cb, pm_cm, g_so,
      r_ev[3], r_ev[2], r_ev[1], r_ev[0]},                                                  // 5
-    {8'd0, s_ev[3], s_ev[2], s_ev[1], s_ev[0], t_ev[5], t_ev[4], t_ev[3], t_ev[2], t_ev[1], t_ev[0],
+    {12'd0, s_ev[3], s_ev[2], s_ev[1], s_ev[0], t_ev[5], t_ev[4], t_ev[3], t_ev[2], t_ev[1], t_ev[0],
      t_cap[1], t_cap[0]},                                                                  // 4
     {45'd0, c_ev, p_rb},                                                                   // 3
     {28'd0, q_pr, q_full, q_empty},                                                        // 2
