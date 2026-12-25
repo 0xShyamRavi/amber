@@ -24,7 +24,8 @@
 //                ends after a data byte loses nothing. x >= NP reads as empty.
 //   op 5 STATUS  one turnaround byte; then: irq_pending, irq_mask, not-empty[7:0], full[7:0],
 //                overflow[7:0].
-//   op 6 IRQCTL  byte1 = mask (written); byte2 = write-1-to-clear pending bits.
+//   op 6 IRQCTL  byte1 = mask (written); byte2 = write-1-to-clear pending bits (a source that rises in
+//                the same clock stays pending).
 // IRQ: pending[i] sets on a rising irq_src[i]; irq = |(pending & mask) (registered). While CS_N is high,
 // MISO carries the same value; a frame drives data from its first clock.
 module host_spi #(
@@ -176,7 +177,7 @@ module host_spi #(
           end
           4'd6: begin
             if (nbyte == 1) mask <= rx;
-            else if (nbyte == 2) begin pend <= (pend | (irq_src & ~src_q)) & ~rx; ovf <= 0; end
+            else if (nbyte == 2) begin pend <= (pend & ~rx) | (irq_src & ~src_q); ovf <= 0; end
           end
           default: ;
         endcase
