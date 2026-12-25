@@ -1,42 +1,43 @@
 ![](../../workflows/gds/badge.svg) ![](../../workflows/docs/badge.svg) ![](../../workflows/test/badge.svg) ![](../../workflows/fpga/badge.svg)
 
-# Tiny Tapeout Verilog Project Template
+# Amber: a programmable protocol emulator
 
-- [Read the documentation for project](docs/info.md)
+Amber is a Tiny Tapeout chip (IHP SG13CMOS5L, 8x4 tiles, 60 MHz) for the Jane Street protocol
+emulator competition. Protocols are loaded over SPI after fabrication and run on a
+triggered-instruction engine, a set of stream operators and a programmable crossbar.
 
-## What is Tiny Tapeout?
+Start with [docs/info.md](docs/info.md) for how it works and how to test it.
 
-Tiny Tapeout is an educational project that aims to make it easier and cheaper than ever to get your digital and analog designs manufactured on a real chip.
+## Repository
 
-To learn more and get started, visit https://tinytapeout.com.
+| path | contents |
+|---|---|
+| `src/` | RTL, one folder per block, plus the Tiny Tapeout build settings (`config.json`, `pnr/`) |
+| `test/` | pin-level cocotb tests (RTL and gate level) and block smoke tests (`test/unit/`) |
+| `dv/` | design verification |
+| `sw/` | assembler and example protocol programs |
+| `flow/` | how to build, and layout analysis scripts |
+| `docs/` | documentation |
 
-## Set up your Verilog project
+### RTL (`src/`)
 
-1. Add your Verilog files to the `src` folder.
-2. Edit the [info.yaml](info.yaml) and update information about your project, paying special attention to the `source_files` and `top_module` properties. If you are upgrading an existing Tiny Tapeout project, check out our [online info.yaml migration tool](https://tinytapeout.github.io/tt-yaml-upgrade-tool/).
-3. Edit [docs/info.md](docs/info.md) and add a description of your project.
-4. Adapt the testbench to your design. See [test/README.md](test/README.md) for more information.
+| folder | block |
+|---|---|
+| `tt_um_0xshyamravi_amber.v` | top level: connects everything to the pins |
+| `tia/` | triggered-instruction engine: rules, events, register file, actions |
+| `operators/` | timers, SerDes, run counters, glue logic, table FSM, linear units, matchers |
+| `xbar/` | crossbar between pins and operators |
+| `fabric/` | connects the TIA to the operators, FIFOs and pins |
+| `fifo_pool/` | twelve FIFOs in one SRAM |
+| `host_spi/` | host SPI interface |
+| `config/` | register map and configuration bus |
+| `control/` | reset, run / halt, status and interrupts |
+| `pins/` | pin cells, differential-pair codecs, pin set / clear |
+| `common/` | small modules shared by several blocks |
+| `macros/` | port-only model of the SRAM macro |
 
-The GitHub action will automatically build the ASIC files using [LibreLane](https://www.zerotoasiccourse.com/terminology/librelane/).
+## License
 
-## Enable GitHub actions to build the results page
-
-- [Enabling GitHub Pages](https://tinytapeout.com/faq/#my-github-action-is-failing-on-the-pages-part)
-
-## Resources
-
-- [FAQ](https://tinytapeout.com/faq/)
-- [Digital design lessons](https://tinytapeout.com/digital_design/)
-- [Learn how semiconductors work](https://tinytapeout.com/siliwiz/)
-- [Join the community](https://tinytapeout.com/discord)
-- [Build your design locally](https://www.tinytapeout.com/guides/local-hardening/)
-
-## What next?
-
-- [Submit your design to the next shuttle](https://app.tinytapeout.com/).
-- Edit [this README](README.md) and explain your design, how it works, and how to test it.
-- Share your project on your social network of choice:
-  - LinkedIn [#tinytapeout](https://www.linkedin.com/search/results/content/?keywords=%23tinytapeout) [@TinyTapeout](https://www.linkedin.com/company/100708654/)
-  - Mastodon [#tinytapeout](https://chaos.social/tags/tinytapeout) [@matthewvenn](https://chaos.social/@matthewvenn)
-  - X (formerly Twitter) [#tinytapeout](https://twitter.com/hashtag/tinytapeout) [@tinytapeout](https://twitter.com/tinytapeout)
-  - Bluesky [@tinytapeout.com](https://bsky.app/profile/tinytapeout.com)
+Apache 2.0, see [LICENSE](LICENSE). The SRAM power-stripe step in `src/pnr/` and
+`librelane_plugin_sram_pdn.py` is based on Ken Pettit's work (credited in the files), and the SRAM
+models and cell libraries come from the IHP Open PDK; all are Apache 2.0.

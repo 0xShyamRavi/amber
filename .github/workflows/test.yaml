@@ -23,6 +23,9 @@ jobs:
         shell: bash
         run: pip install -r test/requirements.txt
 
+      - name: Block smoke tests
+        run: test/unit/run.sh
+
       - name: Run tests
         run: |
           cd test
