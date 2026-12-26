@@ -133,15 +133,7 @@ PUSH_MUTANTS = [
 # the new timer (RTL with feature TIMER)
 U = lambda n: (("timer_top", ["ops/timer_top.v"]), "test_timer", n)
 ULS = U("lockstep_timer")
-RT = ("R-TIM-2", [(TM, "wire [15:0] c0    = go ? 16'd0 : cnt; ", "wire [15:0] c0    = cnt; "),
-                  (TM, "wire        below = (go | ~ge_t) & |T;", "wire        below = ~ge_t & |T;"),
-                  (TM, "wire        step  = m_rate ? tk :", "wire        step  = !go && (m_rate ? tk :"),
-                  (TM, "!(m_pulse && osh && !run0);", "!(m_pulse && osh && !run0));"),
-                  (TM, "                      (edge_ok && (m_cap || m_tout)) ||", "                      go || (edge_ok && (m_cap || m_tout)) ||")],
-      [U(n) for n in ("v104_oneshot", "v104_restart_edge", "v104_restart_hold", "v50_prescaler", "v50_rate", "v50_clock", "v50_long_period", "v50_resync",
-                      "v50_gate", "v50_pulse_free", "v50_capture", "v50_capture_push", "v50_timeout", "v50_write_restarts", "lockstep_timer")])
-# each on top of the trial R-TIM-2, so that only the planted bug can fail
-TIMER_MUTANTS = [("ti_" + n, RT[1] + [(TM, o, w)], [U(t) for t in ts]) for n, o, w, ts in [
+TIMER_MUTANTS = [("ti_" + n, [(TM, o, w)], [U(t) for t in ts]) for n, o, w, ts in [
     ("saturation", "(step && !(m_cap && sum[16]))", "(step)", ["v50_capture"]),
     ("write_oneshot", "if (restart_cfg) begin run <= 1'b0;", "if (restart_cfg) begin run <= run;", ["v50_write_restarts"]),
     ("write_timeout", "armed <= 1'b0; expired <= 1'b0; end\n", "armed <= armed; expired <= 1'b0; end\n", ["v50_write_restarts"]),
@@ -152,7 +144,7 @@ TIMER_MUTANTS = [("ti_" + n, RT[1] + [(TM, o, w)], [U(t) for t in ts]) for n, o,
     ("wclk_always", "(m_pulse && wclk && below)", "(m_pulse && wclk)", ["v50_pulse_free"]),
     ("esel_fall", "(esel[1] & ~sin[0] & pe)", "(esel[1] & sin[0] & ~pe)", ["v50_resync", "v50_capture"]),
     ("rate_16", "lead    <= m_rate ? step && sum[16]", "lead    <= m_rate ? step && sum[15]", ["v50_rate"]),
-    ("period_eq", "wire        at_p  = c0 >= P;", "wire        at_p  = c0 > P;", ["v50_clock"]),
+    ("period_eq", "at_p  = cnt >= P;", "at_p  = cnt > P;", ["v50_clock"]),
     ("timeout_repeats", "tk && arm0 && !exp0 :", "tk && arm0 :", ["v50_timeout"]),
     ("hold_level", "if (restart_cfg || hold) begin\n        cnt <= 16'd0; blank <= 8'd0; ge_t <= 1'b0; lead <= 1'b0; trail <= 1'b0; level <= 1'b0;", "if (restart_cfg || hold) begin\n        cnt <= 16'd0; blank <= 8'd0; ge_t <= 1'b0; lead <= 1'b0; trail <= 1'b0;", ["v104_restart_hold"]),
     ("psel_ignored", "= !psel || tick;", "= tick;", ["v50_clock"]),
@@ -176,7 +168,7 @@ def main():
     p.add_argument("--rtl", default=str(runner.ROOT)); p.add_argument("--jobs", type=int, default=max(1, (os.cpu_count() or 2) - 2)); a = p.parse_args()
     pick = lambda n: not a.filter or any(x in n for x in a.filter)
     work = [("mutant", n, [(f, o, w)], t) for n, f, o, w, t in MUTANTS + FIX_MUTANTS + (TIA2_MUTANTS if "TIA2" in runner.features(a.rtl) else []) + (PUSH_MUTANTS if "PUSH" in runner.features(a.rtl) else []) if pick(n)]
-    work += [("fix", n, e, t) for n, e, t in NEXT + ([RT] if "TIMER" in runner.features(a.rtl) else []) if pick(n) and t]
+    work += [("fix", n, e, t) for n, e, t in NEXT if pick(n) and t]
     work += [("mutant", n, e, t + [ULS]) for n, e, t in TIMER_MUTANTS if "TIMER" in runner.features(a.rtl) and pick(n)]
     dirs = {n: copy(n, e, a.rtl) for _, n, e, _ in work}
     jobs = [(k, n, t) for k, n, _, tests in work for t in tests]

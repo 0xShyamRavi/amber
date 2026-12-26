@@ -140,6 +140,15 @@ async def v50_resync(dut):
                     n += tk[t] or not ps
                     if o[t][1] & LEAD: want = n; break
                 assert want == P + 1 - T, (T, ps, ph, want)
+                # exact: the load gives neither trail nor lead, also for an edge before, at or after T (answer Q8)
+                cnt, exp = 0, []
+                for t in range(t0 + 60):
+                    f = 0
+                    if t == t0: cnt = T
+                    elif tk[t] or not ps:
+                        cnt = 0 if cnt >= P else cnt + 1; f = (LEAD | EV0) * (cnt == 0) | TRAIL * (cnt == T)
+                    exp.append(f | LEVEL * (cnt < T))
+                same([x[1] for x in o], exp, f"RESYNC T={T} psel={ps} phase {ph}")
     for esel in range(4):
         await b.setup(P=200, T=100, mode=RESYNC, esel=esel); await b.zero()
         o, _ = await b.run(80, a=lambda t: int(20 <= t < 50))
