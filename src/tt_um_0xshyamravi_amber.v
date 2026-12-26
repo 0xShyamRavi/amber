@@ -105,8 +105,7 @@ module tt_um_0xshyamravi_amber #(
   wire [2:0]  s_so [0:3];
   wire [1:0]  s_ev [0:3];
   wire [2:0]  s_si [0:3];
-  wire [31:0] s_rx [0:3];
-  wire [3:0]  s_rxv, s_txt, s_hv, s_lost;      // hv / hd: received entries waiting for the pool
+  wire [3:0]  s_txt, s_hv, s_lost;      // hv / hd: received entries waiting for the pool
   wire [11:0] s_hd [0:3];
   wire [5:0]  t_cpush, t_clost;
   wire [11:0] t_cent [0:5];
@@ -140,12 +139,10 @@ module tt_um_0xshyamravi_amber #(
         .cap_en(started), .cap_gone(k < 2 && op_gone[8 + (k & 1)]), .cap_push(t_cpush[k]), .cap_entry(t_cent[k]), .cap_lost(t_clost[k]));
     end
     for (k = 0; k < 4; k = k + 1) begin : g_s
-      op_serdes #(.WMAX(32), .FULL(1), .LATCH(L2)) u (.clk(clk), .rst_n(rst_n_s), .cfg_we(we[18 + k]),
+      op_serdes #(.LATCH(L2)) u (.clk(clk), .rst_n(rst_n_s), .cfg_we(we[18 + k]),
         .cfg_addr(ca[3:0]), .cfg_wdata(cw), .sin(s_si[k]), .sout(s_so[k]), .ev(s_ev[k]),
-        .tx_word({20'd0, q_dout[(4 + k)*12 +: 12]}), .tx_valid(!q_empty[4 + k] && started), .tx_take(s_txt[k]),
-        .rx_word(s_rx[k]), .rx_valid(s_rxv[k]));
-      push_hold #(.W(12)) u_rxh (.clk(clk), .rst_n(rst_n_s), .in_v(s_rxv[k] && started), .d(s_rx[k][11:0]),
-        .gone(op_gone[k]), .push(s_hv[k]), .q(s_hd[k]), .lost(s_lost[k]));
+        .tx_word(q_dout[(4 + k)*12 +: 12]), .tx_valid(!q_empty[4 + k] && started), .tx_take(s_txt[k]),
+        .rx_en(started), .rx_gone(op_gone[k]), .rx_push(s_hv[k]), .rx_entry(s_hd[k]), .rx_lost(s_lost[k]));
       op_run #(.CNT(16), .NW(16), .FULL(1), .LATCH(L2), .OREG(1)) u_r (.clk(clk), .rst_n(rst_n_s), .cfg_we(we[22 + k]),
         .cfg_addr(ca[3:0]), .cfg_wdata(cw), .sin(r_si[k]), .sout(r_so[k]), .ev(r_ev[k]));
     end
@@ -321,8 +318,8 @@ module tt_um_0xshyamravi_amber #(
     if (!rst_n_s) t_stat <= 0;
     else t_stat <= {f_cmd, 2'd0, t_ovf, t_busy, t_ready, t_fire, t_state};
   assign rd_words = {
-    {s_rx[3], s_rx[2]},                                                                    // 7
-    {s_rx[1], s_rx[0]},                                                                    // 6
+    {20'd0, s_hd[3], 20'd0, s_hd[2]},                                                              // 7
+    {20'd0, s_hd[1], 20'd0, s_hd[0]},                                                              // 6
     {21'd0, f_so, f_ev, 12'd0, pm_ev, ln_ev, pm_cb, pm_cm, g_so,
      r_ev[3], r_ev[2], r_ev[1], r_ev[0]},                                                  // 5
     {12'd0, s_ev[3], s_ev[2], s_ev[1], s_ev[0], t_ev[5], t_ev[4], t_ev[3], t_ev[2], t_ev[1], t_ev[0],

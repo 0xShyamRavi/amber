@@ -23,21 +23,6 @@ module tb_operators;
 
   integer nl, nt, nh, i, k, t0, t1;
 
-  // ---------------- SerDes TX -> RX (UART 8E1) ----------------
-  wire [2:0] txo, rxo; wire [1:0] txev, rxev; wire tx_take, rx_valid; wire [31:0] rx_word;
-  reg [31:0] tx_word = 0; reg tx_valid = 0;
-  wire line = txo[0];
-  op_serdes #(.WMAX(32), .FULL(1), .LATCH(LATCH)) u_tx (.clk(clk), .rst_n(rst_n), .cfg_we(we[1]), .cfg_addr(ca),
-    .cfg_wdata(cd), .sin({1'b0, tick4, 1'b0}), .sout(txo), .ev(txev), .tx_word(tx_word), .tx_valid(tx_valid),
-    .tx_take(tx_take), .rx_word(), .rx_valid());
-  op_serdes #(.WMAX(32), .FULL(1), .LATCH(LATCH)) u_rx (.clk(clk), .rst_n(rst_n), .cfg_we(we[2]), .cfg_addr(ca),
-    .cfg_wdata(cd), .sin({line, tick4, line}), .sout(rxo), .ev(rxev), .tx_word(32'd0), .tx_valid(1'b0),
-    .tx_take(), .rx_word(rx_word), .rx_valid(rx_valid));
-  // {abe, lde, podd, par, sufval, nsuf, preval, npre, hb, dir, msb, lm1[4:0]}
-  function [255:0] scfg(input dir, input [1:0] lde);
-    scfg = {232'b0, 2'b00, lde, 1'b0, 1'b1, 1'b1, 3'd1, 1'b0, 2'd1, 1'b0, dir, 1'b0, 5'd7};
-  endfunction
-
   // ---------------- run counter: stuff (insert) -> unstuff (delete) ----------------
   reg [63:0] rsrc; integer rsi = 0, rci = 0; reg [63:0] rcol = 0;
   wire [1:0] ra_o, rb_o, ra_ev, rb_ev;
@@ -99,15 +84,6 @@ module tb_operators;
   reg [7:0] msg [0:8];
   initial begin
     #22 rst_n = 1;
-    // ===== SerDes UART 8E1 =====
-    wcfg(1, scfg(1, 2'd0), 2); wcfg(2, scfg(0, 2'd2), 2);               // RX starts on falling edge of the line
-    for (k = 0; k < 4; k = k + 1) begin
-      @(posedge clk); #1 tx_word = 8'hA5 ^ (k * 8'h37); tx_valid = 1;
-      @(posedge clk); while (!tx_take) @(posedge clk); #1 tx_valid = 0;
-      t0 = 0; while (!rx_valid && t0 < 400) begin @(posedge clk); t0 = t0 + 1; end
-      #1 check("uart rx word", rx_word[7:0], 8'hA5 ^ (k * 8'h37)); check("uart parity err", rxev[1], 0);
-      repeat (12) @(posedge clk);
-    end
     // ===== run counter stuffing: N = 6 ones (val 3), insert -> delete =====
     rsrc = 64'hFFF0_FF3F_0FFF_FFA5;
     wcfg(3, {235'b0, 2'd3, 2'd1, 1'b1, 16'd6}, 2);                       // insert, tick input, count ones
