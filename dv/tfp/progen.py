@@ -1,6 +1,9 @@
 """Random TIA programs as raw config, and random stimulus. Legal and illegal programs: every op code
 0-15, any pre-select, index counts up to 6, consumes on level positions."""
+import os
 from amber2.tia import isa
+
+TIA2 = "TIA2" in os.environ.get("DV_FEATURES", "")          # R-ISA and R-HA are in the RTL
 
 
 class Prog:
@@ -17,6 +20,7 @@ def program(r, wild):
             p.psel[s][j] = r.choice([r.randrange(35), r.randrange(35), r.randrange(35, 47),
                                      r.randrange(47, 63), 63, r.randrange(64, 80)])
     p.evmode = (1 << 35) - 1 | (r.getrandbits(16) << 47)
+    if TIA2: p.evmode |= r.choice([0, 0xFFF, r.getrandbits(12)]) << 35      # head-arrival events
     if wild:
         p.evmode ^= r.getrandbits(64) & r.getrandbits(64)
         p.evmode &= (1 << 64) - 1
@@ -68,6 +72,17 @@ def rule(r, p, s, wild, st):
     q.a_imm = r.choice([0, 1, 1, r.randrange(256)])
     q.b_op = r.choice([0, 0, 1, 2, 2, 3, 4, 5, 6, 7])
     q.b_tgt = r.randrange(12) if q.b_op in (1, 2) and r.random() < .95 else r.randrange(32)
+    if TIA2:
+        if r.random() < .45: q.a_op = r.randrange(9, 16)
+        # left undefined by R-ISA: FIFO numbers above 11, transactions on FIFO 4-15, pin 15, two pushes
+        f = r.randrange(12)
+        if q.a_op in (9, 10, 11): q.a_imm = r.randrange(16) << 4 | f
+        if q.a_op == 10 and q.a_imm_form: q.a_src, q.a_imm = f, r.randrange(256)
+        if q.a_op == 11: q.a_src = r.randrange(12)
+        if q.a_op == 12: q.a_imm = r.randrange(4)
+        if q.a_op == 14: q.a_imm = r.randrange(2) << 4 | r.randrange(15)
+        if q.a_op in (10, 11) and q.b_op == 2: q.b_op = r.choice([0, 1, 3, 4, 5, 6])
+        if q.b_op in (1, 2): q.b_tgt %= 12
     return q.encode()
 
 

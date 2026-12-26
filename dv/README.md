@@ -19,6 +19,7 @@ Needs Icarus Verilog 12, Python 3.11 with `test/requirements.txt`, and the archi
 |---|---|
 | `run.py`, `common/runner.py` | regression runner; build and run of one bench |
 | `tfp/` | TIA + fabric + FIFO pool. `test_directed.py`: V-1 to V-9 with datasheet numbers. `test_lockstep.py`: random programs, clock by clock against the reference model (`progen.py` makes them) |
+| `tfp/test_actions.py` | new TIA actions and head-arrival events, V-10 to V-13 and V-20 to V-24; runs only on RTL that has them |
 | `soc/` | the whole chip. `host.py`: SPI host and load sequence. `test_host.py`: V-70 to V-80. `test_pins.py`: V-79 to V-89, modes, codecs. `test_wiring.py`: every net between blocks against the datasheet tables |
 | `mutation/mutate.py` | mutants and trial fixes, on scratch copies |
 | `known_failures.txt` | tests that fail because an approved change is not built yet. Remove a line when its fix is merged |

@@ -20,6 +20,12 @@ def sources(rtl=ROOT):
     return [str(rtl / "src" / n) for n in names] + sorted(str(p) for p in (ROOT / "test/models").glob("*.v"))
 
 
+def features(rtl=ROOT):
+    """What this RTL contains, read from its ports. The benches adapt to it (G1 or later branches)."""
+    t = (Path(rtl) / "src/tia/tia_top.v").read_text()
+    return ["TIA2"] if re.search(r"input .*\bheads\b", t) else []
+
+
 def build(top, extra, rtl=ROOT, vcd=None):
     files = sources(rtl) + [str(DV / e) for e in extra]
     h = hashlib.sha1((top + str(vcd)).encode())
@@ -29,7 +35,7 @@ def build(top, extra, rtl=ROOT, vcd=None):
     vvp = d / "sim.vvp"
     if not vvp.exists():
         d.mkdir(parents=True, exist_ok=True)
-        cmd = ["iverilog", "-g2012", "-DFUNCTIONAL", "-s", top, "-o", str(vvp) + ".tmp"]
+        cmd = ["iverilog", "-g2012", "-DFUNCTIONAL", *("-D" + f for f in features(rtl)), "-s", top, "-o", str(vvp) + ".tmp"]
         if vcd:
             cmd += [f'-DDUMP="{vcd}"']
         ts = d / "timescale.v"
@@ -47,7 +53,7 @@ def run(top, module, extra=(), rtl=ROOT, test=None, env=None, vcd=None, timeout=
     d, vvp = build(top, list(extra), rtl, vcd)
     work = d / f"run_{module}_{test or 'all'}_{tag}_{os.getpid()}"
     shutil.rmtree(work, ignore_errors=True); work.mkdir(parents=True)
-    e = dict(os.environ)
+    e = dict(os.environ); e["DV_FEATURES"] = " ".join(features(rtl))
     e.update({"COCOTB_TEST_MODULES": module, "COCOTB_TOPLEVEL": top, "TOPLEVEL_LANG": "verilog",
               "COCOTB_RESULTS_FILE": str(work / "results.xml"), "PYTHONDONTWRITEBYTECODE": "1",
               "PYGPI_PYTHON_BIN": sys.executable,

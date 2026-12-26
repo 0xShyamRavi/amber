@@ -45,16 +45,30 @@ module tfp_top (
   wire         t_busy;
   wire [11:0]  q_push, q_pop;
   wire [143:0] q_din;
+`ifdef TIA2                                   // RTL with R-ISA and R-HA: head entries, tags, transactions
+  wire [15:0]  t_ptag, f_txn;
+  wire [63:0]  t_txn;
+  wire [11:0]  ha_mode, q_land;
+`else
+  wire [15:0]  f_txn = 16'd0;
+`endif
+  wire [11:0]  q_rewind = x_rw | {8'd0, f_txn[15:12]};
 
   tia_top #(.SLOTS(4), .WIN(4), .CFGL(2), .NPSV(32'h08081010), .ICG(1)) u_t (.clk(clk), .rst_n(rst_n),
     .start(start), .halt_req(halt_req), .halt_ack(o_ack), .cfg_we(cfg_we), .cfg_addr({1'b0, cfg_addr}),
     .cfg_wdata(cfg_wdata), .ev_in(f_ev_in), .ftag(f_ftag), .fne(f_fne), .ext(f_ext), .ovf_clr(ovf_clr),
+`ifdef TIA2
+    .heads(o_dout), .rewind(q_rewind[3:0]), .ha_mode(ha_mode), .push_tag(t_ptag), .txn(t_txn),
+`endif
     .act_a(t_act_a), .act_b(t_act_b), .fire_valid(t_fire), .cur_state(o_state), .ready(t_ready),
     .busy(t_busy), .push_data(t_pd), .pop(t_pop), .push(t_push), .cmd(t_cmd), .setctx(t_setctx),
     .ctxv(t_ctxv), .ev_ovf(o_ovf));
 
   tia_fabric #(.SLOTS(4), .NF(12), .NOE(35), .NSEL(16), .NSRC(32), .NME(1), .REG(1), .REGCMD(0), .LATCH(2)) u_fab (
     .clk(clk), .rst_n(rst_n), .t_pop(t_pop), .t_push(t_push), .t_cmd(t_cmd), .t_push_data(t_pd),
+`ifdef TIA2
+    .t_push_tag(t_ptag), .t_txn(t_txn), .f_txn(f_txn), .f_land(q_land), .ha_mode(ha_mode), .start(start),
+`endif
     .f_push(o_fpush), .f_pop(o_fpop), .f_din(o_fdin), .cmd(o_cmd),
     .cfg_we(cfg_we && cfg_addr[10:4] == 7'h58), .cfg_addr(cfg_addr[3:0]), .cfg_wdata(cfg_wdata[4:0]),
     .op_ev(op_ev), .gp_src(gp_src), .misc_ev(|o_full), .f_empty(o_empty), .f_dout(o_dout), .caps(caps),
@@ -62,8 +76,11 @@ module tfp_top (
 
   fifo_pool #(.NF(12), .MODE(0), .TXN(1), .TXNM(12'h00f), .PART(1), .SKID(1)) u_pool (.clk(clk), .rst_n(rst_n),
     .cfg_we(1'b0), .cfg_addr(5'd0), .cfg_wdata(16'd0), .push(q_push), .din(q_din), .push_ready(o_push_ready),
-    .full(o_full), .pop(q_pop), .dout(o_dout), .empty(o_empty), .wcommit(x_wc), .wdrop(x_wd),
-    .rrelease(x_rr), .rrewind(x_rw));
+    .full(o_full), .pop(q_pop), .dout(o_dout), .empty(o_empty), .wcommit(x_wc | {8'd0, f_txn[3:0]}),
+`ifdef TIA2
+    .head_land(q_land),
+`endif
+    .wdrop(x_wd | {8'd0, f_txn[7:4]}), .rrelease(x_rr | {8'd0, f_txn[11:8]}), .rrewind(q_rewind));
   assign q_push = x_push | o_fpush;
   assign q_pop  = x_pop | o_fpop;
 

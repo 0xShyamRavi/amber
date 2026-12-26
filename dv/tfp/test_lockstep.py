@@ -1,11 +1,11 @@
-"""Lockstep: G1 RTL (TIA + fabric + pool) against amber2 TiaSystem(profile="g1"), every register
+"""Lockstep: RTL (TIA + fabric + pool) against amber2 TiaSystem, profile "g1" or the approved changes in the RTL, every register
 listed in `rtl_state`, every clock. Environment: SEED, PROGRAMS, CLOCKS, WILD (share of programs that
 break assembler rules), FIRST (first program number)."""
 import os, random
 from collections import Counter
 import cocotb
 from amber2.system import TiaSystem
-from progen import Stim, program
+from progen import TIA2, Stim, program
 from tfp_lib import Bench, u
 
 SEED, NPROG = int(os.environ.get("SEED", 1)), int(os.environ.get("PROGRAMS", 5))
@@ -76,7 +76,8 @@ async def lockstep(dut):
         await b.flush()
         regs = 0 if r.random() < .5 else r.getrandbits(256)
         await b.init_regs(regs)
-        m = TiaSystem(profile="g1")
+        # the model with exactly the approved changes that this RTL has (R-PUSH and R-TXN: not yet)
+        m = TiaSystem(profile="spec", fixes=dict(ha_events=1, heads_direct=1, start_clear=1)) if TIA2 else TiaSystem(profile="g1")
         for a, w in p.mem.items(): m.eng.cfg_write(a, w)
         m.eng.psel = [list(x) for x in p.psel]
         m.eng.cu_cfg, m.eng.prio, m.eng.gtm, m.ev.mode = p.cu, p.prio, p.gtm, p.evmode

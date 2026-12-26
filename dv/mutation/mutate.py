@@ -76,6 +76,22 @@ MUTANTS = [
 ]
 M1 = (TOP, ".cfg_we(we[4]), .cfg_addr(ca[3:0]),", ".cfg_we(we[4]), .cfg_addr({1'b0, ca[2:0]}),")
 M2 = (TOP, ".cfg_we(we[1]), .cfg_addr(ca),", ".cfg_we(we[1] && !ca11[6]), .cfg_addr(ca),")
+# bugs in R-ISA and R-HA (RTL with feature TIA2)
+A = lambda n: (T, "test_actions", n)
+DEC, ACT, TT = "tia/tia_adec.v", "tia/tia_act.v", "tia/tia_top.v"
+TIA2_MUTANTS = [
+    ("ha_no_kill", TT, ".kill(stale)", ".kill(64'd0)", [A("v23_rewind_fifo_0_1"), A("v23_rewind_halted"), A("v22_waiting_entry")]),
+    ("ha_rewind_ignored", TT, "{12{start}} | {8'd0, rewind}", "{12{start}}", [A("v23_rewind_fifo_0_1"), A("v23_rewind_halted")]),
+    ("ha_no_report_at_start", B, "(f_land | (~f_empty & {NF{start}}))", "f_land", [A("v22_waiting_entry")]),
+    ("ha_level_not_pulse", B, "(f_land | (~f_empty & {NF{start}}))", "~f_empty", [A("v20_one_fire_per_entry")]),
+    ("isa_tag_not_kept", ACT, "dst[0] ? h[11:8]", "1'b0 ? h[11:8]", [A("v10_pop_push_move")]),
+    ("isa_push_imm_fifo", DEC, "(a_push && use_imm) ? src", "1'b0 ? src", [A("v10_pop_push_move")]),
+    ("isa_pin_clear", DEC, "imm[3:0]} + 5'd15", "imm[3:0]} + 5'd16", [A("v10_cmd_pin")]),
+    ("isa_side_push_alu", ACT, "(a_pop | a_move) ? hd", "a_move ? hd", [A("v12_pop_with_side_push")]),
+    ("isa_txn_swapped", DEC, "16'd1 << {dst[1:0], imm[1:0]}", "16'd1 << {dst[1:0] ^ 2'd1, imm[1:0]}", [A("v13_transactions")]),
+    ("isa_heads_0_3", ACT, "hv[hsel*12 +: 12]", "hv[hsel[1:0]*12 +: 12]", [A("v11_four_pops_together")]),
+]
+
 FX11 = ("R-FIX-11", [("pins/pair_codec.v", "reg rxd, se0, se0_p, rd_p;", "reg rxd, se0, se0_p, rd_p, s1_p;"),
                ("pins/pair_codec.v", "(mode == 1) ? s1 :", "(mode == 1) ? (s1 & ~s1_p) :"),
                ("pins/pair_codec.v", "  assign p_val = v; assign p_oe = oe;", "  always @(posedge clk or negedge rst_n) if (!rst_n) s1_p <= 0; else s1_p <= s1;\n  assign p_val = v; assign p_oe = oe;")], [P("v94_se1_event")])
@@ -112,7 +128,7 @@ def main():
     p = argparse.ArgumentParser(); p.add_argument("filter", nargs="*")
     p.add_argument("--rtl", default=str(runner.ROOT)); p.add_argument("--jobs", type=int, default=max(1, (os.cpu_count() or 2) - 2)); a = p.parse_args()
     pick = lambda n: not a.filter or any(x in n for x in a.filter)
-    work = [("mutant", n, [(f, o, w)], t) for n, f, o, w, t in MUTANTS + FIX_MUTANTS if pick(n)]
+    work = [("mutant", n, [(f, o, w)], t) for n, f, o, w, t in MUTANTS + FIX_MUTANTS + (TIA2_MUTANTS if "TIA2" in runner.features(a.rtl) else []) if pick(n)]
     work += [("fix", n, e, t) for n, e, t in NEXT if pick(n) and t]
     work += [("mutant", n, e, t) for n, e, t in GATE_MUTANTS if pick(n)]
     dirs = {n: copy(n, e, a.rtl) for _, n, e, _ in work}
