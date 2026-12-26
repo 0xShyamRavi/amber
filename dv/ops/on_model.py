@@ -12,8 +12,6 @@ class Unit:
     def __init__(self, kind, mod):
         self.k, self.m = kind, {"run": lambda: mod.RunCounter("r"), "glue": lambda: mod.GlueArray(), "lin": lambda: mod.LinearUnit("l"), "fsm": lambda: mod.TableFSM(), "match": lambda: mod.MatcherBank()}[kind]()
 
-    lat = 0
-
     async def cfg(self, words, table=None):
         if self.k == "match":
             for k, w in words.items():

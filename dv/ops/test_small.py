@@ -7,8 +7,6 @@ from tfp_lib import u as val
 
 
 class Unit:
-    lat = 1                                                    # matcher: match comes 2 clocks after the strobe
-
     def __init__(self, dut): self.d = dut
 
     async def edge(self, **k):
@@ -37,8 +35,8 @@ class Unit:
     fsm = False
 
 
-async def go(dut, f, fsm=False, lat=1):
-    x = Unit(dut); x.fsm, x.lat = fsm, lat; await f(x)
+async def go(dut, f, fsm=False):
+    x = Unit(dut); x.fsm = fsm; await f(x)
 
 
 @cocotb.test()
@@ -60,8 +58,3 @@ async def v59_match_chain(dut): await go(dut, C.match_chain)
 @cocotb.test()
 async def v59_match_uses(dut): await go(dut, C.match_uses)
 
-
-@cocotb.test()
-async def v59_match_latency(dut):
-    """Datasheet 2, rule 2: inputs read in clock t, result on the outputs in clock t + 1."""
-    await go(dut, C.match_uses, lat=0)

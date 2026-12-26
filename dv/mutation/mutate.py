@@ -225,6 +225,7 @@ SMALL_MUTANTS = [
     ("sm_shift_msb", PM, "assign chain_bit_out = sr[W-1];", "assign chain_bit_out = sr[W-2];", [K("v59_match_chain")]),
     ("sm_chain_alone", PM, "(!ch || chain_match_in)", "1'b1", [K("v59_match_chain")]),
     ("sm_event_level", PM, "evq <= m & ~mq;", "evq <= m;", [K("v59_match_masks")]),
+    ("sm_match_early", PM, "assign sout = mq;", "assign sout = m;", [K("v59_match_masks")]),
     ("sm_mask_bit", PM, "msk = c[W +: W];", "msk = {c[W+1 +: W-1], 1'b1};", [K("v59_match_masks")]),
 ]
 

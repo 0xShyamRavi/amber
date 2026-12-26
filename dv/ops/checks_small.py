@@ -1,4 +1,4 @@
-"""Checks for the run counter, glue cells, linear unit, table FSM and matcher (V-55 to V-59), from operators datasheet v0.11 sections 5 to 9.
+"""Checks for the run counter, glue cells, linear unit, table FSM and matcher (V-55 to V-59), from operators datasheet v0.12 sections 5 to 9.
 They drive a unit through a small adapter, so the same checks run on the architect's model (`on_model.py`) and, when the
 operators are rebuilt, on the RTL. Adapter: `cfg({word: value})` configures and resets; `await clock(**inputs)` runs one
 clock and returns the registered outputs as they are after its edge. Reference values: Python's binascii, the published
@@ -260,7 +260,8 @@ async def fsm_restart(u):
         assert o == [1, 2, 2], (s, o)                                                         # entry 1 of state 0 again, then state s
 
 
-# ------------------------------------------------------------------ matcher (V-59); u.lat: clocks from the shift to the match
+# ------------------------------------------------------------------ matcher (V-59)
+LAT = 1                                       # a strobe in clock t gives match and ev0 in t + 2 (datasheet 9.2): one clock after the shift
 def mcfg(pat, mask, chain=0, em=0): return {0: pat & 0xFFFF, 1: pat >> 16, 2: mask & 0xFFFF, 3: mask >> 16, 4: chain | em << 1}
 
 
@@ -280,8 +281,8 @@ async def match_run(u, units, r, clocks, bits, em=0, p=.7, own=False):
             w = rec[base][len(rec[base]) - older - 32:len(rec[base]) - older]
             lv.append(int(all(w[31 - j] == pat >> j & 1 for j in range(32) if mask >> j & 1) and (not ch or lv[k - 1])))
         q.append(lv); o = await u.clock(din=din, stb=stb)
-        if t < u.lat: continue
-        want = q[t - u.lat]; assert o["match"] == want, f"clock {t}: match {o['match']}, expected {want}, units {units}"
+        if t < LAT: continue
+        want = q[t - LAT]; assert o["match"] == want, f"clock {t}: match {o['match']}, expected {want}, units {units}"
         if None not in last: assert o["ev0"] == [int(a and not b) for a, b in zip(want, last)], f"clock {t}: ev0 {o['ev0']}"; seen += sum(o["ev0"])
         last = want
     return seen
