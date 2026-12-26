@@ -15,6 +15,7 @@ CLK = 1000 / 60                                                          # ns
 T11 = {"Sm": dict(HDSTA=4000, LOW=4700, HIGH=4000, SUSTA=4700, SUDAT=250, SUSTO=4000, BUF=4700, VD=3450, f=100),
        "Fm": dict(HDSTA=600, LOW=1300, HIGH=600, SUSTA=600, SUDAT=100, SUSTO=600, BUF=1300, VD=900, f=400),
        "Fm+": dict(HDSTA=260, LOW=500, HIGH=260, SUSTA=260, SUDAT=50, SUSTO=260, BUF=500, VD=450, f=1000)}
+AFTER_STRETCH = {"Sm": 578, "Fm": 130, "Fm+": 58}                        # clocks: shortest period right after a stretched bit (TIA datasheet 8.5)
 RISE = {"Sm": 60, "Fm": 18, "Fm+": 7}                                    # clocks: longest rise time of Table 11
 
 
@@ -26,11 +27,12 @@ class Bus:
     def __init__(self, h, addr=0x50, reply=lambda i: (i * 29 + 0x43) & 255, nack_at=None, stretch=lambda b: 0, rise=0, hd=5):
         self.h, self.addr, self.reply, self.nack_at, self.stretch, self.rise, self.hd = h, addr, reply, nack_at, stretch, rise, hd
         self.t, self.log, self.seen, self.bad, self.scl, self.sda = 0, [], [], [], 1, 1
-        self.short = []                                                   # SCL periods (rise to rise) shorter than 1 / fSCL, ns
+        self.stretched = set()                                            # SCL rises that end a stretched low time
+        self.short = []                                                   # allowed SCL periods (rise to rise) below 1 / fSCL, ns
         self.job = cocotb.start_soon(self.run())
 
     async def run(self):
-        top = self.h.top; up = [99, 99]; low = 0; drive = []; hold = 0; mode = None; bits = []; nbyte = 0
+        top = self.h.top; up = [99, 99]; low = 0; drive = []; hold = 0; late = False; mode = None; bits = []; nbyte = 0
         while True:
             await FallingEdge(top.clk); self.t += 1
             oe, o = str(top.uio_oe.value), str(top.uio_out.value); pull = []
@@ -39,6 +41,7 @@ class Bus:
                 if on and o[7 - pin] != "0": self.bad.append((self.t, f"uio[{pin}] drives high on an open-drain bus"))
                 pull.append(on)
             while drive and drive[0][0] <= self.t: low = drive.pop(0)[1]
+            late = self.t < hold and not pull[0] or late and not self.scl      # only the target holds SCL: stretched
             pull[0] |= self.t < hold; pull[1] |= bool(low)
             for k in (0, 1): up[k] = 0 if pull[k] else up[k] + 1
             scl, sda = int(up[0] > self.rise), int(up[1] > self.rise)
@@ -51,7 +54,9 @@ class Bus:
                     if len(bits) > 1: self.bad.append((self.t, f"STOP after {len(bits)} bits of a byte"))
                     mode = None
                 low, drive = 0, []
-            elif scl and not self.scl: bits.append(sda)
+            elif scl and not self.scl:
+                bits.append(sda)
+                if late: self.stretched.add(self.t)
             elif self.scl and not scl and mode:
                 n = len(bits); hold = self.t + self.stretch(n) if n else 0; nxt = 0
                 if n == 8:
@@ -84,7 +89,9 @@ class Bus:
                 else: need("SUSTO", t["rise"], now); t["P"] = now; t["prev"] = None
             if c and not scl:
                 need("LOW", t["fall"], now); need("SUDAT", t["sda"], now); t["rise"] = now
-                if t["prev"] and 1e6 / ((now - t["prev"]) * CLK) > lim["f"] + .01: self.fast.append(round((now - t["prev"]) * CLK))
+                if t["prev"] and 1e6 / ((now - t["prev"]) * CLK) > lim["f"] + .01: 
+                    if t["prev"] in self.stretched and now - t["prev"] >= AFTER_STRETCH[speed]: self.fast.append(round((now - t["prev"]) * CLK))
+                    else: bad.append((now, f"SCL period {(now - t['prev']) * CLK:.0f} ns"))
                 if t["prev"]: low["period"] = min(low.get("period", 1e9), (now - t["prev"]) * CLK)
                 t["prev"] = now
             if scl and not c:
@@ -154,6 +161,7 @@ def expect(b, parts):
 
 
 async def check(top, h, b, parts, speed):
+    b.stretched.clear()
     want = expect(b, parts); await send(h, parts); await finish(h); await h.clocks(50)
     assert b.seen == want, f"{speed} {parts}: bus {b.seen}, expected {want}"
     assert (b.scl, b.sda) == (1, 1), "bus not free after STOP"
@@ -168,13 +176,11 @@ async def check(top, h, b, parts, speed):
     b.log, b.seen = [], []; return low
 
 
-async def series(top, speed, transfers, short_ok=False, **kw):
+async def series(top, speed, transfers, **kw):
     h, b = await begin(top, speed, **kw); m = {}
     for p in transfers:
         for k, v in (await check(top, h, b, p, speed)).items(): m[k] = max(m.get(k, 0), v) if k == "VD" else min(m.get(k, 1e9), v)
-    b.job.cancel(); m["short"] = b.short
-    if not short_ok: assert not b.short, f"{speed}: SCL periods below 1 / fSCL: {b.short[:5]} ns"
-    return m
+    b.job.cancel(); m["short"] = b.short; return m
 
 
 BASIC = [[("w", 0x50, [0x00, 0xFF, 0xA5])], [("r", 0x50, 3)], [("w", 0x50, [0x12]), ("r", 0x50, 2)]]
@@ -216,17 +222,12 @@ async def i2c_nack(top):
 
 @cocotb.test()
 async def i2c_stretch(top):
-    """The target holds SCL low: after the byte, after the ACK, in every bit, short and long."""
+    """The target holds SCL low: after the byte, after the ACK, in every bit, short and long. Only the period right after a
+    stretched bit may be shorter than 1 / fSCL, down to AFTER_STRETCH."""
     r = rng("stretch")
     for speed, f in (("Fm", lambda b: 700 * (b == 8)), ("Fm", lambda b: 1500 * (b == 9)), ("Fm", lambda b: r.randrange(0, 200)), ("Fm+", lambda b: r.randrange(0, 90)), ("Sm", lambda b: r.randrange(0, 700))):
-        m = await series(top, speed, BASIC[1:2] if speed == "Sm" else BASIC * 2, short_ok=True, stretch=f, rise=0)
+        m = await series(top, speed, BASIC[1:2] if speed == "Sm" else BASIC * 2, stretch=f, rise=0)
         top._log.info(f"RESULT {speed}: tHIGH at least {m['HIGH']:.0f} ns, tLOW {m['LOW']:.0f} ns; {len(m['short'])} SCL periods below {1e6 / T11[speed]['f']:.0f} ns, shortest {min(m['short'], default=0)}")
-
-
-@cocotb.test()
-async def i2c_stretch_rate(top):
-    """After a stretched bit no SCL period, rise to rise, is shorter than 1 / fSCL."""
-    r = rng("rate"); await series(top, "Fm", BASIC, stretch=lambda b: r.randrange(0, 200))
 
 
 @cocotb.test()
