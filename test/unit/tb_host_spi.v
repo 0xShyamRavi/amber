@@ -114,6 +114,13 @@ module tb_host_spi;
     cs_lo; xfer(8'h60, rxb); xfer(8'h05, rxb); xfer(8'h01, rxb); cs_hi; #200;
     check("irq cleared", irq, 1'b0);
     cs_lo; xfer(8'h50, rxb); xfer(8'h00, rxb); xfer(8'h00, r0); cs_hi; check("pend after clr", r0, 8'h02);
+    // a source that rises in the clock of its own clear stays pending
+    irq_src = 0; #100;
+    fork
+      begin cs_lo; xfer(8'h60, rxb); xfer(8'h05, rxb); xfer(8'hff, rxb); cs_hi; end
+      begin @(negedge clk); while (!(dut.byte_done && dut.op == 6 && dut.nbyte == 2)) @(negedge clk); irq_src[2] = 1; end
+    join
+    check("set wins over clear", dut.pend, 8'h04);
     if (errors == 0) $display("PASS tb_host_spi NP=%0d SCK=%0.1f ns", NP, SCK_NS);
     else $display("FAIL tb_host_spi: %0d errors", errors);
     $finish;

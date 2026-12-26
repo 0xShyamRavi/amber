@@ -47,7 +47,7 @@
 // after the grant, and the whole window is resident 2 + count edges after the state change
 // if the port was free (as in A3). A pass-through state (handling rule at window position 0)
 // costs 4 clocks per hop: grant/index read, rule read, DOUT -> stage, evaluate + fire.
-module tia_engine (clk, rst_n, start, halt_req, halt_ack, cfg_we, cfg_addr, cfg_wdata,
+module tia_engine (clk, rst_n, start, halt_req, stall, halt_ack, cfg_we, cfg_addr, cfg_wdata,
                       gsig, regs, flags, ftag, fne,
                       fire_valid, win_idx, act_a, act_b, consume, consume_c, cur_state, ready,
                       busy);
@@ -90,6 +90,7 @@ module tia_engine (clk, rst_n, start, halt_req, halt_ack, cfg_we, cfg_addr, cfg_
 
   input                      clk, rst_n, start;
   input      [SLOTS-1:0]     halt_req;
+  input      [SLOTS-1:0]     stall;        // the slot's push still waits: no fire, no halt ack
   output reg [SLOTS-1:0]     halt_ack;
   input                      cfg_we;
   input      [11:0]          cfg_addr;
@@ -361,7 +362,7 @@ module tia_engine (clk, rst_n, start, halt_req, halt_ack, cfg_we, cfg_addr, cfg_
           {q[O_NS +: 5], q[O_ACTB +: BW], q[O_ACTA +: 20]};
       end
       wire [WIN-1:0] gnt;
-      tia_prio #(.N(WIN)) u_prio (.req(g & {WIN{~halt_req[s]}}), .gnt(gnt),
+      tia_prio #(.N(WIN)) u_prio (.req(g & {WIN{~(halt_req[s] | stall[s])}}), .gnt(gnt),
                                   .idx(w_idx[s*IW +: IW]), .any(w_any[s]));
       tia_onehot_mux #(.N(WIN), .W(PL_W)) u_mux (.sel(gnt), .d(pl), .o(w_pl[s*PL_W +: PL_W]));
       assign sc[s] = w_any[s] && w_pl[s*PL_W + NC*CSW + 20 + BW +: 5] != cur_state[s*5 +: 5];
@@ -419,7 +420,7 @@ module tia_engine (clk, rst_n, start, halt_req, halt_ack, cfg_we, cfg_addr, cfg_
       for (sa = 0; sa < SLOTS; sa = sa + 1) begin
         act_a[sa*20 +: 20] <= w_pl[sa*PL_W + P_ACT +: 20];
         act_b[sa*BW +: BW] <= w_pl[sa*PL_W + P_ACT + 20 +: BW];
-        halt_ack[sa] <= halt_req[sa] && !(rd_v && rd_slot == sa) && !(ph_idx && aslot == sa);
+        halt_ack[sa] <= halt_req[sa] && !stall[sa] && !(rd_v && rd_slot == sa) && !(ph_idx && aslot == sa);
         if (sc[sa]) begin
           cur_state[sa*5 +: 5] <= w_pl[sa*PL_W + P_NS +: 5];
           ready[sa] <= 1'b0;

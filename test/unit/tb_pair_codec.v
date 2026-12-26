@@ -24,6 +24,12 @@ module tb_pair_codec;
       begin repeat (8) begin @(posedge clk); #1 if (ev[0]) n0 = n0 + 1; if (ev[1]) n1 = n1 + 1; end end
     join
     chk(n0 == 1 && n1 == 1, "SE0 rise/fall events");
+    n0 = 0;
+    fork
+      begin rb = 2'b11; repeat (5) @(negedge clk); rb = 2'b01; end
+      repeat (8) begin @(posedge clk); if (ev[2]) n0 = n0 + 1; end
+    join
+    chk(n0 == 1, "SE1 is one event");
     tx_en = 1; tx_d = 1; repeat (2) @(negedge clk); chk(p_val == 2'b01 && p_oe == 2'b11, "FS drive J");
     tx_se0 = 1; repeat (2) @(negedge clk); chk(p_val == 2'b00, "drive SE0");
     tx_se0 = 0; tx_en = 0; repeat (2) @(negedge clk); chk(p_oe == 2'b00, "release");

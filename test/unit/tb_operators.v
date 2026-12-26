@@ -25,11 +25,11 @@ module tb_operators;
   reg [1:0] tsin = 0; reg ttick = 1;
   wire [2:0] tso; wire [1:0] tev; wire [23:0] tcap;
   op_timer #(.W(24), .FULL(1), .LATCH(LATCH)) u_tim (.clk(clk), .rst_n(rst_n), .cfg_we(we[0]), .cfg_addr(ca),
-    .cfg_wdata(cd), .tick(ttick), .sin(tsin), .sout(tso), .ev(tev), .cap(tcap));
+    .cfg_wdata(cd), .tick(ttick), .sin(tsin), .sout(tso), .ev(tev), .cap(tcap), .cap_en(1'b1), .cap_gone(1'b1), .cap_push(), .cap_lost());
   // twin without the capture register (CAP = 0): same events and outputs, cap stays 0
   wire [2:0] tso0; wire [1:0] tev0; wire [23:0] tcap0; integer tmis = 0, tcapnz = 0;
   op_timer #(.W(24), .FULL(1), .CAP(0), .LATCH(LATCH)) u_tim0 (.clk(clk), .rst_n(rst_n), .cfg_we(we[0]), .cfg_addr(ca),
-    .cfg_wdata(cd), .tick(ttick), .sin(tsin), .sout(tso0), .ev(tev0), .cap(tcap0));
+    .cfg_wdata(cd), .tick(ttick), .sin(tsin), .sout(tso0), .ev(tev0), .cap(tcap0), .cap_en(1'b1), .cap_gone(1'b1), .cap_push(), .cap_lost());
   always @(negedge clk) if (rst_n) begin
     if ({tso0, tev0} !== {tso, tev}) tmis = tmis + 1;
     if (tcap0 !== 0) tcapnz = tcapnz + 1;

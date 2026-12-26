@@ -10,7 +10,7 @@
 //   mode 1  USB (full/low speed): receive line state from the synchronised D+/D-:
 //           J = D+ & ~D- (full speed; low speed swaps J/K, cfg ls), K, SE0 = ~D+ & ~D-, SE1 error;
 //           rx_d = 1 on J (NRZI line data), rx_se0 level, events: se0 rise (bus reset / EOP start),
-//           se0 fall (EOP end), se1. Drive from crossbar columns tx_en / tx_d / tx_se0:
+//           se0 fall (EOP end), se1 rise (one clock each). Drive from crossbar columns tx_en / tx_d / tx_se0:
 //           D+ = tx_se0 ? 0 : (tx_d ^ ls), D- = tx_se0 ? 0 : ~(tx_d ^ ls), OE on both while tx_en.
 //   mode 2  Ethernet 10BASE-T transmit: TD+ = tx_d, TD- = ~tx_d while tx_en, both 0 (idle) otherwise,
 //           OE always on. RD is a plain input pin (squelch / receiver outside); rd_q is its
@@ -38,11 +38,11 @@ module pair_codec #(
   wire tx_d = x_val[0], tx_se0 = x_val[1], tx_en = x_oe[0];
   assign active = mode != 0;
   reg [1:0] v, oe;
-  reg rxd, se0, se0_p, rd_p;
+  reg rxd, se0, se0_p, se1_p, rd_p;
   wire j = rb[0] & ~rb[1], k = ~rb[0] & rb[1], s0 = ~rb[0] & ~rb[1], s1 = rb[0] & rb[1];
   wire d = tx_d ^ ls;
   always @(posedge clk or negedge rst_n)
-    if (!rst_n) begin v <= 0; oe <= 0; rxd <= 0; se0 <= 0; se0_p <= 0; rd_p <= 0; end
+    if (!rst_n) begin v <= 0; oe <= 0; rxd <= 0; se0 <= 0; se0_p <= 0; se1_p <= 0; rd_p <= 0; end
     else begin
       case (mode)
         2'd1: begin v <= tx_se0 ? 2'b00 : {~d, d}; oe <= {2{tx_en}}; end
@@ -52,9 +52,10 @@ module pair_codec #(
       rxd   <= (mode == 2) ? rd : ((j & ~ls) | (k & ls));
       se0   <= (mode == 1) & s0;
       se0_p <= se0;
+      se1_p <= s1;
       rd_p  <= rd;
     end
   assign p_val = v; assign p_oe = oe;
   assign rx_d = rxd; assign rx_se0 = se0;
-  assign ev = {(mode == 1) ? s1 : (mode == 2) & (rd ^ rd_p), ~se0 & se0_p, se0 & ~se0_p};
+  assign ev = {(mode == 1) ? s1 & ~se1_p : (mode == 2) & (rd ^ rd_p), ~se0 & se0_p, se0 & ~se0_p};
 endmodule

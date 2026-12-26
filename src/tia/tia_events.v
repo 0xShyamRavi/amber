@@ -10,6 +10,7 @@
 //     operator busy: ev_q follows ev_in registered, consume ignored). One sticky global
 //     overflow flag (a latched event arrived while still set and not consumed), host-readable,
 //     cleared by ovf_clr. Mode word: cfg_we & cfg_sel writes cfg_wdata[NEV-1:0].
+//     kill[i] discards an event that arrives at latched position i in this clock.
 //   MODE 0 (pulse): ev_q = ev_in registered for one cycle; no consume, no hold. A rule must be
 //     resident and evaluating in that cycle or the event is lost.
 module tia_events #(
@@ -22,26 +23,31 @@ module tia_events #(
   input  [NEV-1:0]      ev_in,
   input  [NEV-1:0]      consume,
   input  [NEV-1:0]      evclr,
+  input  [NEV-1:0]      kill,        // MODE 2: latched positions forget the event arriving now (use with evclr)
   input                 ovf_clr,
   input                 cfg_we,      // MODE 2: write the mode word
   input  [NEV-1:0]      cfg_wdata,
   output reg [NEV-1:0]  ev_q,
+  output [NEV-1:0]      mode,        // MODE 2: the mode word (1 = latched)
   output [NEV-1:0]      ovf          // MODE 2: ovf[0] = global sticky overflow
 );
   generate
     if (MODE == 2) begin : g_mode
       wire [NEV-1:0] lm;                     // 1 = latched event, 0 = level
+      wire [NEV-1:0] in = ev_in & ~(kill & lm);
+      assign mode = lm;
       tia_store #(.W(NEV), .LATCH(CFGL)) u_lm (.clk(clk), .en(cfg_we), .d(cfg_wdata), .q(lm));
       always @(posedge clk or negedge rst_n)
         if (!rst_n) ev_q <= {NEV{1'b0}};
-        else        ev_q <= ev_in | (ev_q & ~(consume | evclr) & lm);
+        else        ev_q <= in | (ev_q & ~(consume | evclr) & lm);
       reg go;
       always @(posedge clk or negedge rst_n)
         if (!rst_n)       go <= 1'b0;
         else if (ovf_clr) go <= 1'b0;
-        else              go <= go | |(ev_in & ev_q & lm & ~consume & ~evclr);
+        else              go <= go | |(in & ev_q & lm & ~consume & ~evclr);
       assign ovf = {{(NEV-1){1'b0}}, go};
     end else if (MODE == 1) begin : g_lat
+      assign mode = {NEV{1'b1}};
       always @(posedge clk or negedge rst_n)
         if (!rst_n) ev_q <= {NEV{1'b0}};
         else        ev_q <= ev_in | (ev_q & ~(consume | evclr));
@@ -56,6 +62,7 @@ module tia_events #(
         assign ovf = {NEV{1'b0}};
       end
     end else begin : g_pulse
+      assign mode = {NEV{1'b0}};
       always @(posedge clk or negedge rst_n)
         if (!rst_n) ev_q <= {NEV{1'b0}};
         else        ev_q <= ev_in;
