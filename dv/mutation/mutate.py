@@ -1,7 +1,7 @@
 #!/usr/bin/env python3
 """Can the checks fail, and can they pass? Runs tests on edited scratch copies of src/.
 
-  dv/mutation/mutate.py [name-filter ...] [--jobs J]
+  dv/mutation/mutate.py [name-filter ...] [--rtl DIR] [--fixes] [--jobs J]
 
 MUTANTS: one deliberate bug each; at least one of the listed tests must fail.
 FIXES:   a trial correction of a known bug; the listed tests, which fail on G1, must pass.
@@ -22,6 +22,25 @@ W = lambda n: (S, "test_wiring", n)
 E, V, F, B = "tia/tia_engine.v", "tia/tia_events.v", "fifo_pool/fifo_pool.v", "fabric/tia_fabric.v"
 TOP, SPI, CT = "tt_um_0xshyamravi_amber.v", "host_spi/host_spi.v", "control/amber_ctrl.v"
 
+# bugs in the logic that rtl/host-pin-fixes added; run with --fixes and --rtl
+FIX_MUTANTS = [
+    ("fx_en_oe", "pins/gpio_pin.v", "oe <= en & (", "oe <= (", [P("v83_pins_enable"), P("v79_pads_after_reset")]),
+    ("fx_en_out", "pins/gpio_pin.v", "q  <= en & (mode != 3) & v;", "q  <= (mode != 3) & v;", [P("v83_pins_enable")]),
+    ("fx_inv", "pins/gpio_bank.v", ".o_inv(inv[k])", ".o_inv(inv[0])", [P("v89_invert")]),
+    ("fx_filter", "pins/gpio_pin.v", "cnt == cfg[1:0])", "cnt >= 2'd1)", [P("v81_filter")]),
+    ("fx_guard_rules", CT, "ok[R_TIA] = quiesced & ctrl[2];", "ok[R_TIA] = quiesced;", [H("v77_guard")]),
+    ("fx_guard_strobe", CT, "cfg_addr[4:2] == 3'b100", "cfg_addr[4]", [H("v87_strobes_while_running")]),
+    ("fx_guard_err", CT, "if (|blocked) err", "if (|blocked[9:0]) err", [H("v87_strobes_while_running")]),
+    ("fx_srst_run", CT, "ctrl_wdata[0] & ~ctrl_wdata[1]}", "ctrl_wdata[0]}", [H("v86_soft_reset_keeps_bits"), H("v77_soft_reset")]),
+    ("fx_ctrl_reset", CT, "ctrl <= 10'h100;", "ctrl <= 10'h300;", [H("v77_reset_value"), P("v79_pads_after_reset")]),
+    ("fx_pop_x", SPI, "wire         p_ok = x < NP && ", "wire         p_ok = ", [H("v75_pop_invalid_port")]),
+    ("fx_pop_nochk", SPI, "if (pvalid) pop", "if (1'b1) pop", [H("v82_pop_arrival_during_read")]),
+    ("fx_push_x", SPI, "else if (x < NPU) begin", "else if (x < NP) begin", [H("v76_push_invalid_port")]),
+    ("fx_push_flag", SPI, "end else if (x < NP) ovf[x[PW-1:0]] <= 1'b1;", "end else ovf[x[PW-1:0]] <= 1'b1;", [H("v84_push_invalid_while_held")]),
+    ("fx_irq_active", SPI, "if (!active) miso <=", "if (1'b1) miso <=", [H("v85_miso_interrupt")]),
+    ("fx_irq_mask", SPI, "if (!active) miso <= |(pend & mask);", "if (!active) miso <= |pend;", [H("v85_miso_interrupt")]),
+    ("fx_host_ready", TOP, "q_pr[7:4] & ~f_push[7:4]", "q_pr[7:4]", [H("v91_host_entries")]),
+]
 MUTANTS = [
     ("eng_early_fire", E, "assign g[w] = (&ld[w:0])", "assign g[w] = ld[w]", [LS]),
     ("eng_no_abort", E, "wire abort_r      = rleft != 0 && sc[rslot];", "wire abort_r      = 1'b0;", [LS, D("v4d_abort_and_chain")]),
@@ -57,11 +76,16 @@ MUTANTS = [
 ]
 M1 = (TOP, ".cfg_we(we[4]), .cfg_addr(ca[3:0]),", ".cfg_we(we[4]), .cfg_addr({1'b0, ca[2:0]}),")
 M2 = (TOP, ".cfg_we(we[1]), .cfg_addr(ca),", ".cfg_we(we[1] && !ca11[6]), .cfg_addr(ca),")
-FIXES = [
-    ("DV-01+02", [M1, M2], [H("v72_map_mapped_first"), H("v72_map_reverse"), H("v72_local_mux_write"), H("v72_xbar_alias")]),
-    ("DV-05", [("pins/pair_codec.v", "reg rxd, se0, se0_p, rd_p;", "reg rxd, se0, se0_p, rd_p, s1_p;"),
+FX11 = ("R-FIX-11", [("pins/pair_codec.v", "reg rxd, se0, se0_p, rd_p;", "reg rxd, se0, se0_p, rd_p, s1_p;"),
                ("pins/pair_codec.v", "(mode == 1) ? s1 :", "(mode == 1) ? (s1 & ~s1_p) :"),
-               ("pins/pair_codec.v", "  assign p_val = v; assign p_oe = oe;", "  always @(posedge clk or negedge rst_n) if (!rst_n) s1_p <= 0; else s1_p <= s1;\n  assign p_val = v; assign p_oe = oe;")], [P("codec_se1_event")]),
+               ("pins/pair_codec.v", "  assign p_val = v; assign p_oe = oe;", "  always @(posedge clk or negedge rst_n) if (!rst_n) s1_p <= 0; else s1_p <= s1;\n  assign p_val = v; assign p_oe = oe;")], [P("v94_se1_event")])
+FX12 = ("R-FIX-12", [(SPI, "pend <= (pend | (irq_src & ~src_q)) & ~rx;", "pend <= (pend & ~rx) | (irq_src & ~src_q);")], [H("v95_interrupt_set_wins")])
+FX13 = ("R-FIX-13", [("tia/tia_top.v", ".evclr({32'd0, evclr})", ".evclr({32'd0, evclr} | {64{start}})"),
+               ("tia/tia_top.v", ".ovf_clr(ovf_clr), .cfg_we(cfg_we && cfg_addr == 12'h500)", ".ovf_clr(ovf_clr | start), .cfg_we(cfg_we && cfg_addr == 12'h500)")],
+        [D("v96_start_clears_events"), D("v96_all_positions"), D("v97_resume_keeps_events"), H("v98_start_with_active_inputs"), H("v88_load_sequence")])
+NEXT = [FX11, FX12, FX13]            # approved, not yet in design's branches
+FIXES = NEXT + [
+    ("DV-01+02", [M1, M2], [H("v72_map_mapped_first"), H("v72_map_reverse"), H("v72_local_mux_write"), H("v72_xbar_alias")]),
     ("H1", [(SPI, "              if (!empty[x[PW-1:0]]) pop[x[PW-1:0]] <= 1'b1;\n", ""),
             (SPI, "              tx <= pbuf[7:0]; popst <= 0;", "              tx <= pbuf[7:0]; popst <= 0; if (pvalid) pop[x[PW-1:0]] <= 1'b1;")],
      [H("v75_pop_exact_frames"), H("v75_pop_single"), H("v75_pop_until_empty")]),
@@ -70,9 +94,9 @@ FIXES = [
 ]
 
 
-def copy(name, edits):
+def copy(name, edits, rtl):
     d = runner.OUT / f"mut_{name}"
-    shutil.rmtree(d, ignore_errors=True); shutil.copytree(runner.ROOT / "src", d / "src")
+    shutil.rmtree(d, ignore_errors=True); shutil.copytree(Path(rtl) / "src", d / "src")
     for f, old, new in edits:
         p = d / "src" / f; t = p.read_text()
         assert t.count(old) == 1, f"{name}: '{old}' found {t.count(old)} times in {f}"
@@ -82,10 +106,12 @@ def copy(name, edits):
 
 def main():
     p = argparse.ArgumentParser(); p.add_argument("filter", nargs="*")
-    p.add_argument("--jobs", type=int, default=max(1, (os.cpu_count() or 2) - 2)); a = p.parse_args()
+    p.add_argument("--fixes", action="store_true")
+    p.add_argument("--rtl", default=str(runner.ROOT)); p.add_argument("--jobs", type=int, default=max(1, (os.cpu_count() or 2) - 2)); a = p.parse_args()
     pick = lambda n: not a.filter or any(x in n for x in a.filter)
-    work = [("mutant", n, [(f, o, w)], t) for n, f, o, w, t in MUTANTS if pick(n)] + [("fix", n, e, t) for n, e, t in FIXES if pick(n) and t]
-    dirs = {n: copy(n, e) for _, n, e, _ in work}
+    work = [("mutant", n, [(f, o, w)], t) for n, f, o, w, t in (FIX_MUTANTS if a.fixes else MUTANTS) if pick(n)]
+    work += [("fix", n, e, t) for n, e, t in (NEXT if a.fixes else FIXES) if pick(n) and t]
+    dirs = {n: copy(n, e, a.rtl) for _, n, e, _ in work}
     jobs = [(k, n, t) for k, n, _, tests in work for t in tests]
     # build once per copy and top, before the parallel runs share it
     with ThreadPoolExecutor(a.jobs) as ex:

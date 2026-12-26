@@ -460,3 +460,58 @@ async def push_same_fifo(dut):
             assert got == [lo << 8 | 0x50 + lo], (lo, hi, got)
             await b.step(op_ev=1 << S0[hi]); await b.idle(10)
             assert got[1:] == [hi << 8 | 0x50 + hi]
+
+
+@cocotb.test()
+async def v96_start_clears_events(dut):
+    """TIA 4.3, R-FIX-13: a start clears latched events and the overflow flag. A pulse reaches the latch one
+    clock after it occurs, so pulses up to 2 clocks before the start are forgotten, later ones are kept."""
+    b, bad = Run(dut), []
+    for pos in (0, 14, 34):
+        for off in range(-8, 4):
+            await b.go(f".sig e = {pos} event\n.slot 0 prio=1 start=A\n.state A\n  when ev:e -> nop", start=False)
+            for k in range(-8, 4): await b.step(start=int(k == 0), op_ev=int(k == off) << pos)
+            await b.idle(20)
+            if len(b.fires) != int(off >= -1): bad.append((pos, off, len(b.fires)))
+    dut._log.info(f"RESULT (position, pulse relative to start, fires) that differ: {bad}")
+    await b.go(ONE, start=False); await b.step(op_ev=1); await b.idle(3); await b.step(op_ev=1); await b.idle(3)
+    assert u(dut.o_ovf); await b.step(start=1); await b.idle(20)
+    assert not bad and not u(dut.o_ovf) and not b.fires
+
+
+@cocotb.test()
+async def v96_all_positions(dut):
+    """Every event position but the head arrivals (35-46): random events, random latched/level modes, starts at
+    random times. After a start only what arrives in the start clock is left; levels follow their input."""
+    r = random.Random(f"{SEED}.v96"); b = Run(dut); care = (1 << 64) - 1 & ~(0xFFF << 35); starts = old = 0
+    for _ in range(25):
+        await b.go(".slot 0 prio=1 start=A\n.state A\n  when f7 -> nop", start=False)
+        for i in range(16): await b.cfg(0x580 + i, r.randrange(32))
+        mode = r.getrandbits(64) | r.getrandbits(64); await b.cfg(0x500, mode)
+        await b.idle(3); b.set(start=1); await b.clock(); b.set(start=0); await b.idle(2)
+        for _ in range(12):
+            for k in range(r.randrange(1, 25)):
+                await b.step(op_ev=r.getrandbits(35) & r.getrandbits(35) & r.getrandbits(35), gp_src=r.getrandbits(32) & r.getrandbits(32))
+            b.set(start=1, op_ev=r.getrandbits(35) & r.getrandbits(35), gp_src=r.getrandbits(32)); await b.half()
+            q, new = u(dut.o_evq), u(dut.o_evin); await b.edge(); await b.half()
+            assert not (u(dut.o_evq) ^ new) & care, f"left over: {(u(dut.o_evq) ^ new) & care:016x}"
+            assert not u(dut.o_ovf); starts += 1; old += bin(q & mode & ~new & care).count("1")
+            b.set(start=0); await b.edge()
+            await b.idle(2)
+    dut._log.info(f"RESULT {starts} starts, {old} old events removed")
+    assert old > 1000
+
+
+@cocotb.test()
+async def v97_resume_keeps_events(dut):
+    """An event latched while a slot is halted (alone or by the global halt) fires after the resume."""
+    b = Run(dut)
+    src = "\n".join(f".slot {s} prio=1 start=A\n.state A\n  when ev:{NAMES[s]} -> nop" for s in range(4))
+    await b.go(src); await b.idle(20)
+    for halt in (1, 2, 4, 8, 15):
+        for s in range(4):
+            b.set(halt_req=halt); await b.idle(6); b.fires.clear()
+            await b.step(op_ev=1 << S0[s]); await b.idle(8)
+            assert len(b.of(s)) == (not halt >> s & 1)
+            b.set(halt_req=0); await b.idle(10)
+            assert len(b.fires) == len(b.of(s)) == 1, (halt, s, b.fires)

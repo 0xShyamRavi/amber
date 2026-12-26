@@ -5,10 +5,7 @@ v72_map_reverse        DV-01, DV-02 (new)
 v72_local_mux_write    DV-01 (new)
 v72_xbar_alias         DV-02 (new)
 v77_guard              H6 (approved fix), DV-01
-v70_miso_delay         DV-03 (new): first bit of a byte is one clock later than the datasheet says
-output_latency         DV-04 (new): uio[3:0] take 2 clocks from column to pad, codec off
-codec_se1_event        DV-05 (new): SE1 event is a level
-v80_state_after_load   DV-06 (new): state from before the load survives it
+v94_se1_event          R-FIX-11 (approved, DV-05): SE1 event is a level
 v75_pop_exact_frames   H1 (approved fix)
 v75_pop_single         H1 (approved fix)
 v75_pop_invalid_port   H3 (approved fix)
@@ -19,3 +16,19 @@ v77_soft_reset         H5 (approved fix)
 v78_interrupt_on_miso  H4 (approved fix)
 v79_pads_after_reset   H2 (approved fix)
 v81_filter             G-D4 (confirmed)
+v82_pop_while_filling  H1 (approved fix)
+v82_pop_cut            H1 (approved fix)
+v84_push_invalid_while_held  H3 (approved fix)
+v85_miso_interrupt     H4 (approved fix)
+v86_soft_reset_keeps_bits  H5, H2 (approved fixes)
+v87_strobes_while_running  H6 (approved fix)
+v83_pins_enable        H2 (approved fix)
+v89_invert             G-D1 (approved fix)
+v91_host_entries       R-FIX-10 (approved fix)
+v91_tia_entries        R-PUSH (approved): the TIA does not wait for push_ready
+v82_pop_arrival_during_read  H1 (approved fix)
+v88_load_sequence      R-FIX-13 (approved, DV-06): events from before the start are kept
+v96_start_clears_events  R-FIX-13 (approved, DV-06)
+v95_interrupt_set_wins  R-FIX-12 (approved)
+v96_all_positions      R-FIX-13 (approved, DV-06)
+v98_start_with_active_inputs  R-FIX-13 (approved, DV-06)

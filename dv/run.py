@@ -19,7 +19,7 @@ TFP = ("tfp_top", ["tfp/tfp_top.v"])
 SOC = ("soc_top", ["soc/soc_top.v"])
 
 
-LONG = {"v72_map_mapped_first", "v72_map_reverse", "v80_state_after_load", "v80_state_after_load_soft_reset", "xbar_select_sweep"}
+LONG = {"v72_map_mapped_first", "v72_map_reverse", "v80_state_after_load_soft_reset", "xbar_select_sweep"}
 
 
 def names(path):

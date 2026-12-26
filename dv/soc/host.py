@@ -93,6 +93,17 @@ class Host:
     async def ctrl(self, v):
         await self.write(CTRL, v, 2)
 
+    async def hold(self):
+        """Step 1 of the load sequence: global halt, guard on, pins off. Every write is allowed after it."""
+        await self.ctrl(GUARD | HALT); await self.quiesce()
+
+    async def start(self):
+        """Steps 4 to 8 of the load sequence (host datasheet v0.4)."""
+        await self.ctrl(GUARD | HALT | SRST); await self.clocks(16)
+        await self.irqctl(0, 0xFF)
+        await self.ctrl(GUARD | PINS | RUN)
+        await self.irqctl(0, 0x10)
+
     async def quiesce(self):
         for _ in range(20):
             if await self.read(RB) >> 17 & 1: return
@@ -102,7 +113,7 @@ class Host:
         """Load sequence of section 8: every configuration word once, then run. backdoor=True puts the
         words straight into the latches and the SRAM: same result, for tests that are not about SPI."""
         if not backdoor:
-            await self.reset(); await self.ctrl(GUARD | HALT); await self.quiesce()
+            await self.reset(); await self.hold()
         mem, w = [0] * 256, {}
         for base, n in ((0x200, 64), (0x300, 8), (0x380, 4), (0x480, 16), (0x580, 16), (0x800, 58), (0x880, 64),
                         (0x8C0, 1), (0x8C8, 7), (0x8D0, 2), (0x900, 8), (0x908, 2), (0xA00, 352)):
@@ -138,7 +149,8 @@ class Host:
             i = j + 1
         st = await self.read(RB)
         assert not st >> 18 & 1, "guard error during the load"
-        if start: await self.ctrl(GUARD | PINS | RUN)
+        if start:                                            # steps 4 to 8 of host datasheet v0.4
+            await self.start()
 
 
 def stores(top):
@@ -149,6 +161,8 @@ def stores(top):
     for e in range(64): m[0x880 + e] = d.u_fsm.g_e[e].u_e.m
     cw(d.u_fsm.g_geo.u_cfg, 0x8C0); cw(d.u_lmi.u_cfg, 0x8C8); cw(d.u_lmo.u_cfg, 0x8D0)
     cw(d.u_pins.u_gpio.u_cfg, 0x900); m[0x907] = d.u_psc.u_c.m
+    try: m[0x906] = d.u_pins.u_gpio.u_inv.m
+    except AttributeError: pass                          # G1 has no output inverter (G-D1)
     for i in range(2): cw(d.u_pins.u_pc.g_c[i].u.u_cfg, 0x908 + i)
     for k in range(6): cw(d.g_t[k].u.u_cfg, 0xA00 + 16 * k)
     cw(d.u_presc.u_cfg, 0xA60)

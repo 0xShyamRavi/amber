@@ -2,7 +2,7 @@
 import cocotb
 from cocotb.handle import Force, Release
 from cocotb.triggers import FallingEdge, RisingEdge, Timer
-from host import GUARD, HALT, Host, PINS, RUN, rng, stores
+from host import GUARD, HALT, Host, PINS, RUN, SRST, rng, stores
 from tfp_lib import u
 
 CELL = {**{f"ui{i + 3}": i for i in range(5)}, **{f"uo{i}": 5 + i for i in range(7)}, **{f"uio{i}": 12 + i for i in range(8)}}
@@ -115,7 +115,7 @@ async def output_modes(top):
 
 @cocotb.test()
 async def output_latency(top):
-    """Section 3: one clock from the column to the pad, for every output and bidirectional pin."""
+    """Section 3 (v0.5): column to pad 1 clock on uo[6:0] and uio[7:4], 2 clocks on uio[3:0]."""
     h = await up(top, cells(**{f"uio{k}": 1 << 2 for k in range(8)})); d = top.dut
     d.xo.value = Force(0); await h.clocks(5); await FallingEdge(top.clk)
     d.xo.value = Force(0x7FFF); lat = {}
@@ -126,7 +126,7 @@ async def output_latency(top):
             if v >> p & 1: lat.setdefault(p, n)
     d.xo.value = Release()
     top._log.info(f"RESULT column to pad, clocks: uo {[lat[p] for p in range(7)]}, uio {[lat[7 + k] for k in range(8)]}")
-    assert set(lat.values()) == {1}
+    assert lat == {p: 2 if 7 <= p < 11 else 1 for p in range(15)}
 
 
 @cocotb.test()
@@ -181,11 +181,55 @@ async def codec_ethernet(top):
 
 
 @cocotb.test()
-async def codec_se1_event(top):
-    """SE1 is an event: one pulse each time the line enters SE1 (section 4; events are one-clock strobes)."""
-    h = await up(top, {0x908: 1}); d = top.dut
-    top.uio_in.value = 1; await h.clocks(6); n = 0
-    top.uio_in.value = 3
-    for _ in range(12): await FallingEdge(top.clk); n += u(d.c_ev) >> 2 & 1
-    top._log.info(f"RESULT SE1 held for 12 clocks gives an event in {n} clocks")
-    assert n == 1
+async def v94_se1_event(top):
+    """R-FIX-11: one pulse per SE1, however long; SE0 rise and fall keep one pulse each. Both codecs."""
+    h = await up(top, {0x908: 1, 0x909: 5}); d = top.dut; bad = []
+    top.uio_in.value = 5; await h.clocks(8)                              # leave SE0 before counting
+    for i in (0, 1):
+        for n in (1, 2, 3, 7, 12, 50):
+            cnt = [0, 0, 0]
+            for level, hold in ((1, 8), (3, n), (1, 8), (3, n), (0, 6), (1, 8)):          # J or K, SE1, SE1, SE0
+                top.uio_in.value = level << 2 * i | 1 << 2 * (1 - i)
+                for _ in range(hold):
+                    await FallingEdge(top.clk)
+                    for k in range(3): cnt[k] += u(d.c_ev) >> 3 * i + k & 1
+            if cnt != [1, 1, 2]: bad.append((i, n, cnt))
+    top._log.info(f"RESULT (codec, SE1 length, [SE0 rise, SE0 fall, SE1] pulses) that differ from [1, 1, 2]: {bad}")
+    assert not bad
+
+
+@cocotb.test()
+async def v83_pins_enable(top):
+    """Pins enable = 0 with the chip running on random configuration: no pin driven. Then bit 9 drives them."""
+    r = rng("v83"); h = Host(top, 15.0); st = stores(top); on = 0
+    pads = lambda: str(top.uio_oe.value) + str(top.uio_out.value) + str(top.uo_out.value)[1:]     # x counts as driven
+    for _ in range(25):
+        await h.load(start=False, backdoor=True)
+        for a, s in st.items():
+            if a >= 0x800: s.value = r.getrandbits(len(s))
+        await h.ctrl(GUARD)
+        for bits in (GUARD | RUN, GUARD | HALT, GUARD | SRST | RUN):
+            await h.ctrl(bits)
+            for _ in range(25):
+                h.pins = r.getrandbits(5); h.drive(); top.uio_in.value = r.getrandbits(8)
+                await FallingEdge(top.clk); assert set(pads()) == {"0"}, (hex(bits), pads())
+        await h.ctrl(GUARD | PINS)
+        await h.clocks(4); on += "1" in pads()
+    assert on > 15, "the pins never became active: the test proves nothing"
+
+
+@cocotb.test()
+async def v89_invert(top):
+    """G-D1: output inverter of the bidirectional pins (0x906) in all four modes."""
+    r = rng("v89"); d = top.dut
+    for _ in range(24):
+        mode, inv = [r.randrange(4) for _ in range(8)], r.getrandbits(8)
+        h = await up(top, {**cells(**{f"uio{k}": m << 2 for k, m in enumerate(mode)}), 0x906: inv})
+        for _ in range(8):
+            x = r.getrandbits(19); d.xo.value = Force(x); await h.clocks(4); await FallingEdge(top.clk)
+            for k in range(8):
+                val, oe = (x >> 7 + k ^ inv >> k) & 1, x >> 15 + k % 4 & 1
+                want = [(0, None), (1, val), (oe, val), (1 - val, 0)][mode[k]]
+                got = u(top.uio_oe) >> k & 1, u(top.uio_out) >> k & 1
+                assert got[0] == want[0] and (not want[0] or got[1] == want[1]), (k, mode[k], val, oe, got)
+        d.xo.value = Release()

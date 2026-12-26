@@ -1,4 +1,4 @@
-"""Host interface, V-70 to V-80 (Arch_input_DV file 05), against host datasheet v0.2. Every assertion is the
+"""Host interface, V-70 to V-80 (Arch_input_DV file 05), against host datasheet v0.4. Every assertion is the
 datasheet's behaviour; the ones G1 is known to miss are listed in dv/expected_g1.txt."""
 import cocotb
 from cocotb.handle import Force, Release
@@ -82,13 +82,13 @@ async def v70_read(top):
 @cocotb.test()
 async def v70_miso_delay(top):
     """R-HOST-3: longest delay from an SCK rise to the MISO change, over random phases (RTL: no gate or
-    pad delay). Datasheet: about 3 clocks (50 ns)."""
+    pad delay). Datasheet v0.4: at most 4 clocks."""
     h = Host(top); await h.load(start=False, backdoor=True); h.speed(8)
     h.d.rd_words.value = Force(int("A5" * 64, 16)); top.miso_max.value = 0
     for _ in range(40): await h.read(RB, 2)
     ps = u(top.miso_max)
     top._log.info(f"RESULT longest SCK rise to MISO change: {ps / 1000:.1f} ns = {ps / 16666:.2f} clocks")
-    assert ps < 3.05 * 16666, "more than 3 clocks"
+    assert ps < 4.05 * 16666, "more than 4 clocks"
 
 
 @cocotb.test()
@@ -136,7 +136,7 @@ def summary(bad):
 
 async def address_map(top, ranges, order):
     """Write the ranges, then compare every storage word of the chip with the datasheet map."""
-    r = rng(order); h = Host(top, 15.0); await h.load(start=False, backdoor=True)
+    r = rng(order); h = Host(top, 15.0); await h.load(start=False, backdoor=True); await h.hold()
     st, d = stores(top), h.d
     arr = d.u_t.g_fl.u_eng.u_mem.g_r48.u_rule.i_SRAM_1P_behavioral_bm_bist.memory
     want = {a: 0 for a in st}; rules = [0] * 256
@@ -152,13 +152,14 @@ async def address_map(top, ranges, order):
     bad = [f"{a:03x}: {u(s):x} expected {want[a]:x}" for a, s in st.items() if u(s) != want[a]]
     bad += [f"rule {i:02x}" for i in range(256) if u(arr[i]) != rules[i]]
     assert not bad, summary(bad)
-    assert u(d.u_ctrl.ctrl) & 0xFF == 0, "CTRL changed"
+    assert u(d.u_ctrl.ctrl) == GUARD | HALT, "CTRL changed"
+    assert not await h.read(RB) >> 18 & 1, "guard error"
 
 
 @cocotb.test()
 async def v72_local_mux_write(top):
     """Short reproducer of DV-01: each local-mux word is written once, under halt."""
-    h = Host(top, 15.0); await h.load(start=False, backdoor=True); st = stores(top)
+    h = Host(top, 15.0); await h.load(start=False, backdoor=True); await h.hold(); st = stores(top)
     await h.write(0x8C8, [0xA500 + i for i in range(7)], 2); await h.write(0x8D0, [0x5A01, 0x3FFF], 2)
     got = [hex(u(st[0x8C8 + i])) for i in range(7)] + [hex(u(st[0x8D0 + i])) for i in range(2)]
     top._log.info(f"RESULT local mux words {got[:7]}, spill words {got[7:]}")
@@ -168,7 +169,7 @@ async def v72_local_mux_write(top):
 @cocotb.test()
 async def v72_xbar_alias(top):
     """Short reproducer of DV-02: 0x840-0x87F are unmapped."""
-    h = Host(top, 15.0); await h.load(start=False, backdoor=True); st = stores(top)
+    h = Host(top, 15.0); await h.load(start=False, backdoor=True); await h.hold(); st = stores(top)
     await h.write(0x800, 7, 1); await h.write(0x840, 9, 1)
     top._log.info(f"RESULT column 0 select after writing 7 to 0x800 and 9 to 0x840: {u(st[0x800])}")
     assert u(st[0x800]) == 7
@@ -253,10 +254,10 @@ async def v75_pop_single(top):
 @cocotb.test()
 async def v75_pop_invalid_port(top):
     h = Host(top); await feed(top, h, 8, 3)
-    got = await h.pop(8 + 4, 2)
+    got = {x: await h.pop(x, 2) for x in range(8, 16)}
     left = [x for x in await h.pop(4, 4) if x[0]]
-    top._log.info(f"RESULT POP x = 12 returned {got}; port 4 afterwards {left}")
-    assert not any(x[0] for x in got) and len(left) == 3
+    top._log.info(f"RESULT POP x = 12 returned {got[12]}; port 4 afterwards {left}")
+    assert not any(e[0] for g in got.values() for e in g) and len(left) == 3
 
 
 @cocotb.test()
@@ -319,7 +320,7 @@ async def v77_guard(top):
         await h.ctrl(GUARD | PINS | RUN | bits); await h.clocks(10)
         arr = h.d.u_t.g_fl.u_eng.u_mem.g_r48.u_rule.i_SRAM_1P_behavioral_bm_bist.memory
         for a, L in ((0x90, 6), (0x20F, 1), (0x300, 3), (0x500, 8), (0x587, 1), (0x805, 1), (0x893, 2), (0x8C9, 2),
-                     (0x901, 2), (0x907, 2), (0x908, 2), (0xA11, 2), (0xB42, 2), (0x8F0, 2)):
+                     (0x901, 2), (0x906, 2), (0x907, 2), (0x908, 2), (0xA11, 2), (0xB42, 2), (0x8F0, 2)):
             allow = 0x200 <= a < 0x590 or 0x8F0 <= a < 0x8F4 or (bits == HALT if a < 0x100 else bits != 0)
             seen = []
             async def strobe():
@@ -328,6 +329,7 @@ async def v77_guard(top):
                     if u(h.d.q_wc) & 1: seen.append(1)
             t = cocotb.start_soon(strobe()) if a == 0x8F0 else None
             await h.write(a, 1, L); await h.clocks(4)
+            if a != 0x8F0 and a >= 0x100 and a not in st: bad.append(f"{a:03x} does not exist"); continue
             done = bool(seen) if a == 0x8F0 else (u(arr[a]) if a < 0x100 else u(st[a])) & 1 == 1
             if t: t.cancel()
             err = await h.read(RB) >> 18 & 1
@@ -459,10 +461,261 @@ async def leftovers(top, soft_reset):
 
 
 @cocotb.test()
-async def v80_state_after_load(top):
-    await leftovers(top, False)
+async def v80_state_after_load_soft_reset(top):
+    await leftovers(top, True)
 
 
 @cocotb.test()
-async def v80_state_after_load_soft_reset(top):
-    await leftovers(top, True)
+async def v82_pop_while_filling(top):
+    """Frames of 1 to 6 entries while the TIA fills the FIFO: no loss, no duplicate, right order."""
+    r = rng("v82"); h = Host(top)
+    for fifo, port in ((8, 4), (1, 1)):
+        h.d.u_t.g_act.u_act.g_full.u_rf.g_s[1].g_r[1].q.value = 0
+        await h.load(FEED.format(f=fifo, n=60), backdoor=True); got, idle = [], 0
+        while idle < 3:
+            if fifo < 4: await h.write(0x8F0, 1 << fifo, 2)
+            e = [x[1:] for x in await h.pop(port, r.randrange(1, 7)) if x[0]]
+            got += e; idle = 0 if e else idle + 1
+        assert got == [(1, i) for i in range(1, 61)], (fifo, len(got), got)
+
+
+@cocotb.test()
+async def v82_pop_cut(top):
+    """R-HOST-13: a frame cut after any bit removes exactly the entries whose tag byte was sent completely."""
+    h = Host(top); await feed(top, h, 8, 60); f = h.d.u_pool.g_fifo[8]; gone = 0; bad = []
+    for nbits in range(56):
+        await partial(h, [0x44] + [0] * 6, nbits); await h.clocks(12)
+        gone += max(0, (nbits // 8 - 1) // 2)
+        head = u(f.sk0) & 255
+        if head != gone + 1: bad.append((nbits, head - 1 - gone)); gone = head - 1
+    top._log.info(f"RESULT (cut after bit, extra entries removed): {bad}")
+    assert not bad
+
+
+@cocotb.test()
+async def v84_push_invalid_while_held(top):
+    """R-HOST-11: pushes to x = 4-15 while a valid entry waits in the holding register."""
+    h = Host(top, 15.0); await h.load(start=False, backdoor=True); d = h.d
+    await h.push(0, 2, list(range(65))); await h.push(0, 3, [0xEE])           # FIFO 4 full, 0xEE waits
+    want = 0
+    for x in range(4, 16):
+        await h.push(x, 1, [x, x])
+        want |= 1 << x if x < 8 else 0
+        o = (await h.status())["overflow"]; assert o == want, (x, bin(o), bin(want))
+    got = []
+    for _ in range(67 * 4):
+        await FallingEdge(top.clk)
+        if not u(d.q_empty) >> 4 & 1: got.append(u(d.u_pool.g_fifo[4].sk0)); d.q_pop.value = Force(1 << 4)
+        await FallingEdge(top.clk); d.q_pop.value = Release()
+    assert got == [2 << 8 | i for i in range(65)] + [0x3EE], got[-3:]
+    await h.push(1, 5, [9]); await h.clocks(10); assert u(d.u_pool.g_fifo[5].sk0) == 0x509
+
+
+@cocotb.test()
+async def v85_miso_interrupt(top):
+    """R-HOST-24: latency at most 4 clocks, data undisturbed, first byte of every frame 0, 0 after reset."""
+    r = rng("v85"); h = Host(top); d = h.d
+    await h.load(".slot 0 prio=1 start=A\n.state A\n  when f7 -> nop", backdoor=True); miso = lambda: str(top.uo_out.value)[0]
+    assert miso() == "0"
+    d.irq_src.value = Force(0); await h.clocks(3); await h.irqctl(0xFF, 0xFF); worst = {}
+    async def until(v, what):
+        n = 0
+        while miso() != v:
+            await RisingEdge(top.clk); await Timer(1, "ns"); n += 1
+            assert n < 12, what
+        worst[what] = max(worst.get(what, 0), n)
+    for mhz in (1, 5, 10):
+        h.speed(mhz)
+        for _ in range(12):
+            bit = r.randrange(8); mask = r.choice([0xFF, 1 << bit, 0xFF & ~(1 << bit)]); on = mask >> bit & 1
+            await h.irqctl(mask, 0xFF); await h.clocks(5); assert miso() == "0"
+            await FallingEdge(top.clk); d.irq_src.value = Force(1 << bit)
+            await RisingEdge(top.clk); await Timer(1, "ns")             # the source's own flop
+            if on: await until("1", "pending bit set")
+            else: await h.clocks(8); assert miso() == "0", "masked"
+            v = r.getrandbits(64); d.rd_words.value = Force(v)
+            async def noise():
+                while True: await h.clocks(r.randrange(1, 9)); d.irq_src.value = Force(r.getrandbits(8))
+            t = cocotb.start_soon(noise())
+            rx = await h.frame([0x20 | RB >> 8, RB & 255, 7, 0] + [0] * 8)
+            t.cancel(); d.rd_words.value = Release()
+            assert rx[0] == 0, f"first byte {rx[0]:02x} at {mhz} MHz"
+            assert int.from_bytes(bytes(rx[4:]), "little") == v
+            d.irq_src.value = Force(0); await h.clocks(3); await h.irqctl(0xFF)
+            await Timer(r.randrange(1, 16667), "ps"); h.cs = 0; h.drive(); await h.clocks(8); assert miso() == "0"
+            h.cs = 1; h.drive(); await until("1", "CS_N rise")
+            await h.clocks(6)
+    top._log.info(f"RESULT worst latency in clocks: {worst}")
+    assert max(worst.values()) <= 4
+
+
+@cocotb.test()
+async def v86_soft_reset_keeps_bits(top):
+    """R-HOST-20: only bits 0 and 1 change; the TIA starts again only with a new write of run."""
+    r = rng("v86"); h = Host(top, 15.0); prog = ".slot 0 prio=1 start=A\n.state A\n  when TRUE -> add r0, #1"
+    for _ in range(12):
+        await h.load(prog, backdoor=True); await h.clocks(10); assert u(h.d.t_fire) & 1
+        w = r.getrandbits(8) << 2 & 0x3F4
+        await h.ctrl(w | SRST | r.getrandbits(1)); await h.clocks(40)
+        st = await h.read(RB)
+        assert st & 0x1FF == w & 0x1FF and st >> 19 & 1 == w >> 9 and not u(h.d.t_fire), (hex(w), hex(st))
+        await h.ctrl(GUARD | PINS); await h.clocks(20); assert not u(h.d.t_fire)
+        await h.ctrl(GUARD | PINS | RUN); await h.clocks(20); assert u(h.d.t_fire) & 1
+
+
+@cocotb.test()
+async def v87_strobes_while_running(top):
+    """The host's commit, drop, release and rewind strobes work while the chip runs; every blocked region flags."""
+    h = Host(top); await h.load(".slot 0 prio=1 start=A\n.state A\n  when f7 -> nop", backdoor=True); seen = set()
+    async def watch():
+        while True:
+            await FallingEdge(top.clk)
+            for n in ("q_wc", "q_wd", "q_rr", "q_rw"):
+                if u(getattr(h.d, n)): seen.add((n, u(getattr(h.d, n)) & 15))
+    t = cocotb.start_soon(watch())
+    for i in range(4): await h.write(0x8F0 + i, 1 << i, 2)
+    t.cancel(); assert len(seen) == 4, seen
+    assert not await h.read(RB) >> 18 & 1
+    await guard_flags(top, (0, 0xFF, 0x110, 0x5A0, 0x7FF, 0x880, 0x8E0, 0x8EF, 0x8F4, 0x8FF, 0x908, 0xA00, 0xB5F))
+
+
+async def guard_flags(top, addresses):
+    h, silent = Host(top, 15.0), []
+    for a in addresses:
+        await h.load(".slot 0 prio=1 start=A\n.state A\n  when f7 -> nop", backdoor=True)
+        await h.write(a, 0, 6 if a < 0x100 else 2)
+        if not await h.read(RB) >> 18 & 1: silent.append(hex(a))
+    assert not silent, f"blocked while running, but no guard error: {silent}"
+
+
+@cocotb.test()
+async def v82_pop_arrival_during_read(top):
+    """Entries that arrive at any moment while an empty FIFO is being read: none is lost."""
+    r = rng("v82a"); h = Host(top); done = []
+    h.d.u_t.g_act.u_act.g_full.u_rf.g_s[0].g_r[1].q.value = 0
+    await h.load(".slot 0 prio=1 start=A\n.sig e = 47 event\n.state A\n  when ev:e -> add r1, #1 ; push 8", {0x580: 0}, backdoor=True)
+    async def source():
+        for _ in range(60):
+            h.pins ^= 1; h.drive(); await h.clocks(r.randrange(20, 60))
+            h.pins ^= 1; h.drive(); await h.clocks(r.randrange(20, 400))
+        done.append(1)
+    cocotb.start_soon(source()); got, empties = [], 0
+    while True:
+        last = bool(done)
+        e = await h.pop(4, r.randrange(1, 6))
+        got += [x[2] for x in e if x[0]]; empties += sum(not x[0] for x in e)
+        if last and not e[0][0]: break
+    assert empties > 40 and got == list(range(1, 61)), (empties, got)
+
+
+async def both_push(top):
+    """Host and TIA push FIFO 4, sometimes in the same clock. Returns the data of both, as stored."""
+    h = Host(top, 15.0, jitter=.5); d = h.d; got = []; hits, nr = [0], [0]
+    d.u_t.g_act.u_act.g_full.u_rf.g_s[1].g_r[1].q.value = 0
+    await h.load(FEED.format(f=4, n=250), backdoor=True)
+    async def refused():
+        while True:
+            await RisingEdge(top.clk)                                     # values just before the edge
+            nr[0] += u(d.f_push) >> 4 & 1 and not u(d.q_pr) >> 4 & 1
+    async def drain():
+        while True:
+            await FallingEdge(top.clk)
+            hits[0] += u(d.f_push) >> 4 & 1 and u(d.h_push) & 1
+            if not u(d.q_empty) >> 4 & 1: got.append(u(d.u_pool.g_fifo[4].sk0)); d.q_pop.value = Force(1 << 4)
+            await FallingEdge(top.clk); d.q_pop.value = Release()
+            hits[0] += u(d.f_push) >> 4 & 1 and u(d.h_push) & 1
+    t, t2 = cocotb.start_soon(drain()), cocotb.start_soon(refused())
+    for i in range(0, 48, 8): await h.push(0, 9, list(range(i, i + 8)))
+    await h.clocks(900); t.cancel(); t2.cancel(); d.q_pop.value = Release()
+    host, tia = [x & 255 for x in got if x >> 8 == 9], [x & 255 for x in got if x >> 8 == 1]
+    top._log.info(f"RESULT {hits[0]} clocks with both pushing; host entries {len(host)} of 48, TIA entries {len(tia)} of 250, TIA pushes refused by the pool {nr[0]}")
+    assert hits[0] > 2, "no collision: the test proves nothing"
+    return host, tia
+
+
+@cocotb.test()
+async def v91_host_entries(top):
+    """R-FIX-10: every host entry arrives."""
+    assert (await both_push(top))[0] == list(range(48))
+
+
+@cocotb.test()
+async def v91_tia_entries(top):
+    """R-PUSH: every TIA entry arrives."""
+    assert (await both_push(top))[1] == list(range(1, 251))
+
+
+@cocotb.test()
+async def v88_load_sequence(top):
+    """Host datasheet section 8, steps 1 to 8, with random power-up contents and a pin that idles high:
+    nothing from before the start is left, and the first real edge fires the rule once (R-FIX-13)."""
+    r = rng("v88"); h = Host(top, 15.0); d = h.d; res = []
+    prog = """.slot 0 prio=1 start=A
+.sig e = 47 event
+.state A
+  when ev:e -> add r1, #1
+  when ev:t0.ev0, ev:t3.ev0 -> nop"""
+    for _ in range(1):
+        d.u_t.g_act.u_act.g_full.u_rf.g_s[0].g_r[1].q.value = 0; h.pins = 1; h.drive(); await h.reset()
+        for s in stores(top).values(): s.value = r.getrandbits(len(s))
+        await h.load(prog, {0x580: 0})
+        await h.clocks(20); r1 = lambda: u(d.u_t.g_act.u_act.g_full.u_rf.g_s[0].g_r[1].q); st = await h.status()
+        res.append(dict(false_fires=r1(), overflow=u(d.t_ovf), pending=hex(st["pending"]), nonempty=st["nonempty"] & 0x3F))
+        before = r1(); await h.inputs(0); await h.inputs(1); res[-1]["real_edge_fires"] = r1() - before
+    top._log.info(f"RESULT after the load sequence: {res}")
+    assert res == [dict(false_fires=0, overflow=0, pending="0x0", nonempty=0, real_edge_fires=1)]
+
+
+@cocotb.test()
+async def v95_interrupt_set_wins(top):
+    """R-HOST-25, all 8 sources: only a rise before the clock of the clear may be cleared."""
+    h = Host(top, 15.0); d = h.d; await h.load(start=False, backdoor=True); lost, seen = [], set()
+    for src in range(8):
+        a, m = 1 << src, 1 << (src + 1) % 8                 # m is pending beforehand and marks the clear
+        for n in range(9):
+            d.irq_src.value = Force(0); await h.clocks(3); d.irq_src.value = Force(m); await h.clocks(3)
+            await h.begin(); await h.bits(0x60); await h.bits(0); await h.bits(0xFF, 7); t = {}
+            async def rise():
+                await h.clocks(n); await FallingEdge(top.clk); d.irq_src.value = Force(m | a)
+            async def watch():                              # sampled 2 ns after the forces change
+                for k in range(16):
+                    await FallingEdge(top.clk); await Timer(2, "ns")
+                    if "clear" not in t and not u(d.u_spi.pend) & m: t["clear"] = k
+                    if "src" not in t and u(d.irq_src) & a: t["src"] = k + 1      # acts at the next edge
+            cocotb.start_soon(rise()); w = cocotb.start_soon(watch()); await h.bits(0x80, 1); await h.end(); await w
+            o = t["src"] - t["clear"]; seen.add(o)
+            if bool(u(d.u_spi.pend) & a) != (o >= 0): lost.append((src, o))
+    top._log.info(f"RESULT offsets tried {sorted(seen)}; wrong (source, offset from the clear): {sorted(set(lost))}")
+    assert {-1, 0, 1} <= seen and not lost
+
+
+@cocotb.test()
+async def v98_start_with_active_inputs(top):
+    """Steps 4 to 8 with inputs that idle high, codecs in USB and Ethernet mode and random timer settings:
+    in the clock after the start no event from before it is left. All 32 event-select sources."""
+    r = rng("v98"); h = Host(top, 15.0); d = h.d; res, entries, empty = {}, [], []; latched = (1 << 63) - (1 << 47) | (1 << 35) - 1
+    for c0, c1 in ((0, 0), (1, 5), (2, 2)):                 # off; USB full and low speed; Ethernet
+        for half in (0, 16):
+            cfg = {0x580 + p: p + half for p in range(16)} | {0x908: c0, 0x909: c1}
+            cfg |= {a: r.getrandbits(16) for a in range(0xA00, 0xA60)}
+            await h.load(".slot 0 prio=1 start=A\n.state A\n  when f7 -> nop", cfg, start=False, backdoor=True)
+            await h.hold(); await h.write(0x500, latched, 8)
+            h.pins = 31; h.drive(); top.uio_in.value = 0xF9 if c0 == 1 else 0xFF; await h.clocks(6)
+            out = {}
+            async def watch():
+                while True:
+                    await FallingEdge(top.clk)
+                    if not u(d.rst_n_s): out["reset"] = [u(d.u_pool.g_fifo[f].wr) for f in (0, 1, 2, 3, 8, 9)]
+                    if u(d.t_start):
+                        out["before"] = bin(u(d.u_t.ev_q) & latched).count("1"); out["fifo"] = [u(d.u_pool.g_fifo[f].wr) for f in (0, 1, 2, 3, 8, 9)]; keep = u(d.f_ev_in)
+                        await FallingEdge(top.clk); await Timer(1, "ns")
+                        out["old"] = u(d.u_t.ev_q) & latched & ~keep; out["ovf"] = u(d.t_ovf); return
+            w = cocotb.start_soon(watch()); await h.start(); await w
+            entries.append(out["fifo"]); empty.append(out["reset"])
+            res[c0, half] = (out["before"], bin(out["old"]).count("1"), out["ovf"])
+            # operators run between steps 4 and 7, so "full", "overflow" and the FIFOs may be active again: logged only
+            assert (await h.status())["pending"] & 0x03 == 0
+    top._log.info(f"RESULT (codec mode, first source): (events before the start, old events left after it, overflow): {res}")
+    top._log.info(f"RESULT write pointers of FIFOs 0-3, 8, 9 at the end of the soft reset {empty}, at the start {entries}")
+    assert all(b for b, _, _ in res.values()), "no event before the start: the test proves nothing"
+    assert not any(x or o for _, x, o in res.values())
