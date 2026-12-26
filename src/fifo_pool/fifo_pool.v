@@ -21,6 +21,9 @@
 //   wcommit/wdrop: pushes are visible to the reader only after commit; drop discards them.
 //   rrelease/rrewind: popped entries are freed only on release; rewind flushes the skid and
 //   re-reads from the last release point.
+//   txn_en[f] = 0 makes f a plain FIFO: the four strobes are ignored, entries are visible at once and
+//   popped entries are free at once. Change it only while the FIFO is empty and idle.
+//   A commit waits while an entry is presented on push[f], so that it covers that entry too.
 module fifo_pool #(
   parameter NF = 16,
   parameter MODE = 0,
@@ -42,7 +45,9 @@ module fifo_pool #(
   output [NF*12-1:0]      dout,
   output [NF-1:0]         empty,
   output [NF-1:0]         head_land,        // a new head becomes valid at the end of this clock (SKID = 1)
-  input  [NF-1:0]         wcommit, wdrop, rrelease, rrewind
+  input  [NF-1:0]         txn_en,
+  input  [NF-1:0]         wcommit, wdrop, rrelease, rrewind,
+  output [NF-1:0]         discard, rewound  // a drop / rewind takes effect on this FIFO in this clock
 );
   localparam AW    = MODE ? 11 : 10;          // entry address
   localparam WAW   = MODE ? 10 : 8;           // word address
@@ -122,7 +127,8 @@ module fifo_pool #(
   // ---------------- FIFOs ----------------
   generate
     for (f = 0; f < NF; f = f + 1) begin : g_fifo
-      localparam T = TXN && TXNM[f];
+      localparam HAS_T = TXN && TXNM[f];
+      wire          T = HAS_T && txn_en[f];
       wire [3:0]    k;
       wire [AW-1:0] base;
       if (PART) begin : g_fix
@@ -160,6 +166,8 @@ module fifo_pool #(
       assign dout[f*12 +: 12] = sk0;
       assign empty[f] = cnt == 0;
       assign head_land[f] = do_land;
+      assign rewound[f] = flush;
+      assign discard[f] = T && wdrop[f];
 
       always @(posedge clk or negedge rst_n)
         if (!rst_n) begin cnt <= 0; infl <= 1'b0; end
@@ -179,21 +187,24 @@ module fifo_pool #(
           endcase
         end
 
-      if (T) begin : g_txn
+      if (HAS_T) begin : g_txn
         reg [AW:0] wcr, rcr, rp;
+        reg        cwait;                    // a commit waits for a presented entry
+        wire       want = T && (wcommit[f] || cwait) && !wdrop[f];
         always @(posedge clk or negedge rst_n)
-          if (!rst_n) begin wr <= 0; rd <= 0; wcr <= 0; rcr <= 0; rp <= 0; end
+          if (!rst_n) begin wr <= 0; rd <= 0; wcr <= 0; rcr <= 0; rp <= 0; cwait <= 1'b0; end
           else begin
-            if (wdrop[f]) wr <= wcr; else if (wgnt) wr <= wr + 1'b1;
-            if (wcommit[f] && !wdrop[f]) wcr <= wr;
+            if (discard[f]) wr <= wcr; else if (wgnt) wr <= wr + 1'b1;
+            cwait <= want && push[f];
+            if (!T || (want && !push[f])) wcr <= wr;
             if (flush) begin rd <= rcr; rp <= rcr; end
             else begin
               if (rgnt) rd <= rd + 1'b1;
-              if (do_pop) rp <= rp + 1'b1;
+              if (!T) rp <= rd; else if (do_pop) rp <= rp + 1'b1;
             end
-            if (rrelease[f] && !flush) rcr <= rp;
+            if (!T) rcr <= rd; else if (rrelease[f] && !flush) rcr <= rp;
           end
-        assign wc = wcr; assign rc = rcr;
+        assign wc = T ? wcr : wr; assign rc = T ? rcr : rd;
       end else begin : g_plain
         always @(posedge clk or negedge rst_n)
           if (!rst_n) begin wr <= 0; rd <= 0; end

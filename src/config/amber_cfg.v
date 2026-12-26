@@ -11,7 +11,7 @@
 //   3       0x8C0  4     table FSM geometry             1
 //   4       0x8C8  8     local input muxes (34 x 8:1)   7
 //   5       0x8D0  2     spill row muxes (10 x 8:1)     2
-//   6       0x8E0  32    FIFO pool: 0x8F0-0x8F3 commit / drop / release / rewind
+//   6       0x8E0  32    FIFO pool: 0x8F0-0x8F3 commit / drop / release / rewind, 0x8F4 transaction enable
 //   7       0x900  8     GPIO pin config: 0-4 (20 x 4 bits), 6 uio output invert, 7 set/clear select
 //   8, 9    0x908  1     pair codec 0, 1                1 each
 //   10      0x910  1     control (CTRL)                 1
