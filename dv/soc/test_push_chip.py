@@ -19,6 +19,7 @@ class Ref:
         self.d, self.want, self.got = top.dut, {f: [] for f in range(12)}, {f: [] for f in range(12)}
         self.pend, self.flags, self.lost_held, self.lost_full, self.made, self.bad = {}, 0, 0, 0, 0, []; self.cap_held = 0
         self.top, self.read = top, 0; self.ops_10_11 = 0
+        self.new, self.early = hasattr(self.d.g_s[0].u, "u_hold"), False       # rewritten timer and SerDes
 
     async def run(self):
         d = self.d
@@ -33,19 +34,27 @@ class Ref:
                 for f in range(12):
                     if pop >> f & 1 and not em >> f & 1: self.got[f].append(int(do[143 - (12 * f + 11): 144 - 12 * f], 2))
             come = {}
-            rxv = u(d.s_rxv)
-            for k in range(4):
-                if rxv >> k & 1 and st: come[k] = u(d.g_s[k].u.rx_word) & 0xFFF
-            for k in range(2):
-                t = d.g_t[k].u.g_full
-                if u(t.capt) and st: come[8 + k] = u(d.g_t[k].u.cnt) & 0xFFF
+            if self.new:
+                for k in range(4):
+                    s = d.g_s[k].u.u_hold
+                    if u(s.in_v): come[k] = [u(s.d)]; self.early |= not st
+                for k in range(2):                         # two entries: low byte tag 0, high byte tag 1
+                    t = d.g_t[k].u
+                    if u(t.g_cap.take) and st: c = u(t.csat); come[8 + k] = [c & 0xFF, 1 << 8 | c >> 8]
+            else:
+                rxv = u(d.s_rxv)
+                for k in range(4):
+                    if rxv >> k & 1 and st: come[k] = [u(d.g_s[k].u.rx_word) & 0xFFF]
+                for k in range(2):
+                    if u(d.g_t[k].u.g_full.capt) and st: come[8 + k] = [u(d.g_t[k].u.cnt) & 0xFFF]
             for f in range(12):
                 if fp >> f & 1:
                     if pr >> f & 1: self.want[f].append(int(fd[143 - (12 * f + 11): 144 - 12 * f], 2))
                     elif full >> f & 1: new |= 1 << f; self.lost_full += 1
                 elif f in self.pend:
-                    if pr >> f & 1: self.want[f].append(self.pend.pop(f))
-                    elif full >> f & 1: del self.pend[f]; new |= 1 << f; self.lost_full += 1
+                    if pr >> f & 1: self.want[f].append(self.pend[f].pop(0))
+                    elif full >> f & 1: self.pend[f].pop(0); new |= 1 << f; self.lost_full += 1
+                    if not self.pend[f]: del self.pend[f]
                 if f in come:
                     self.made += 1
                     if f in self.pend: new |= 1 << f; self.lost_held += 1; self.cap_held += f >= 8
@@ -79,7 +88,7 @@ async def v35_operators_and_tia(top):
         jobs[2].cancel()
         for f in range(12):
             n = len(ref.got[f]); assert ref.got[f] == ref.want[f][:n] and len(ref.want[f]) - n < 70, (ln, f, ref.got[f][:9], ref.want[f][:9])
-        assert not ref.bad, (ln, ref.bad)
+        assert not ref.bad and not ref.early, (ln, ref.bad)
         tot = [x + y for x, y in zip(tot, (ref.made, ref.lost_held, ref.lost_full, ref.cap_held))]
         for j in jobs[:2]: j.cancel()
         d.q_pop.value = Release(); await h.clocks(1)

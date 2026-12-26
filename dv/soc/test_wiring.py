@@ -20,15 +20,19 @@ def scramble(d, r):
     def put(name, h, w=1):
         x = r.getrandbits(w); h.value = x; v[name] = x
     for k in range(6):
-        g = d.g_t[k].u.g_full
-        put(f"T{k}lead", d.g_t[k].u.lead); put(f"T{k}trail", d.g_t[k].u.trail); put(f"T{k}level", g.lvl); put(f"T{k}ev1", g.evx)
+        t = d.g_t[k].u; put(f"T{k}lead", t.lead); put(f"T{k}trail", t.trail)
+        if hasattr(t, "g_full"): put(f"T{k}level", t.g_full.lvl); put(f"T{k}ev1", t.g_full.evx); g = t.g_full      # G1 timer
+        else:
+            put(f"T{k}level", t.level); put(f"T{k}ev1", t.ev1)
+            if k < 2: g = t.g_cap
         v[f"T{k}ev0"] = v[f"T{k}lead"]
         if k < 2: put(f"T{k}cap", g.capr, 16)
     for k in range(4):
         s, q = d.g_s[k].u, d.g_s[k].u_r
         a = r.getrandbits(1); s.st.value = a * 2; v[f"S{k}active"] = a
-        put(f"S{k}bstb", s.bstb); put(f"S{k}dout", s.dq); put(f"S{k}ev0", s.done); put(f"S{k}ev1", s.err)
-        put(f"S{k}sr", s.sr, 32)
+        new = hasattr(s, "u_hold"); put(f"S{k}bstb", s.bstb)
+        for n, x in zip(("dout", "ev0", "ev1"), (s.dout, s.ev0, s.ev1) if new else (s.dq, s.done, s.err)): put(f"S{k}{n}", x)
+        put(f"S{k}sr", s.sr, len(s.sr))
         x = r.getrandbits(2); q.g_or.so_q.value = x; v[f"R{k}dout"], v[f"R{k}sstb"] = x & 1, x >> 1
         put(f"R{k}ev0", q.flag); put(f"R{k}ev1", q.serr)
     x = r.getrandbits(6); d.u_glue.g_or.so_q.value = x
@@ -50,6 +54,10 @@ def scramble(d, r):
     e.fire_valid.value, e.act_b.value = f, b
     for i in range(32): v[f"cmd{i}"] = c >> i & 1
     return v
+
+
+def rd_word(d, i):
+    return d.rd_words.value[64 * i + 63:64 * i]
 
 
 def bitlist(names, v):
@@ -123,7 +131,7 @@ async def wiring(top):
         assert u(d.p_oe) == sum(col[15 + k % 4] << k for k in range(8)), "output enables"
         assert u(d.op_ev) == bitlist(OPEV, v), "operator events"
         # read-back words 4 to 7 (5: tags and raw match are config and comb; compared as nets)
-        w = [u(d.rd_words) >> 64 * i & (1 << 64) - 1 for i in range(8)]
+        w = {i: rd_word(d, i).to_unsigned() for i in (4, 5)}
         assert w[4] == v["T0cap"] | v["T1cap"] << 16 | bitlist(OPEV[:20], v) << 32, f"word 4 {w[4]:x}"
         w5 = bitlist(OPEV[20:28], v) | bitlist([f"G{k}out" for k in range(6)], v) << 8
         w5 |= sum(u(d.g_l[k].u_p.m) << 14 + k | u(d.g_l[k].u_p.sr[31]) << 17 + k for k in range(3))
@@ -131,7 +139,17 @@ async def wiring(top):
         w5 |= sum(u(d.g_l[k].u_p.tag) << 26 + 4 * k for k in range(3)) | v["F0ev0"] << 38
         w5 |= bitlist([f"F0out{k}" for k in range(4)], v) << 39
         assert w[5] == w5, f"word 5 {w[5]:x} expected {w5:x}"
-        assert w[6] == v["S0sr"] | v["S1sr"] << 32 and w[7] == v["S2sr"] | v["S3sr"] << 32, "words 6, 7"
+
+
+@cocotb.test()
+async def wiring_serdes_words(top):
+    """Read-back words 6 and 7 (0x926, 0x927): the SerDes shift registers, the rest reads 0 (host datasheet 5)."""
+    h, d, r = await frozen(top)
+    for it in range(50):
+        v = scramble(d, r); await Timer(1, "ns")
+        for i in (6, 7):
+            want = v[f"S{2 * i - 12}sr"] | v[f"S{2 * i - 11}sr"] << 32; got = str(rd_word(d, i))
+            assert got == f"{want:064b}", f"word {i}: {got}, expected {want:064b}"
 
 
 @cocotb.test()
@@ -168,7 +186,7 @@ async def wiring_events_status(top):
         cmd = 0
         for s in range(4):
             if fire >> s & 1 and b >> 8 * s + 5 & 7 == 3: cmd |= 1 << (b >> 8 * s & 31)
-        w = u(d.rd_words)
+        w = d.rd_words.value[255:0].to_unsigned()
         assert w & (1 << 64) - 1 == ctrl | hreq << 9 | ack << 13 | q << 17 | err << 18, "word 0"
         rb = sum(u((d.u_pins.u_gpio.g_i[i] if i < 5 else d.u_pins.u_gpio.g_b[i - 5]).u.g_in.s2) << i for i in range(13))
         assert w >> 192 & (1 << 64) - 1 == rb | (cv[0] | cv[1] << 1 | cv[2] << 3 | cv[3] << 4) << 13, "word 3"

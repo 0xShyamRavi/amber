@@ -182,6 +182,24 @@ SERDES_MUTANTS = [("sd_" + n, [(SD, o, w)], [X(t) for t in ts] + [X("lockstep_se
 ]]
 
 
+# the rewritten timer and SerDes in the chip; they replace the first two of PUSH_MUTANTS, whose code is gone
+REPLACED = ("ch_cap_overwrites", "gate_no_rx")
+CHIP_OPS_MUTANTS = [
+    ("co_cap_overwrites", TM, "if (take && (last || !cpush)) capr", "if (take) capr", [C("v35_operators_and_tia")]),
+    ("co_gate_no_rx", TOP, ".rx_en(started)", ".rx_en(1'b1)", [H("v99_start_gate")]),
+    ("co_rx_gone_lane", TOP, ".rx_gone(op_gone[k])", ".rx_gone(op_gone[0])", [C("v35_operators_and_tia")]),
+    ("co_cap_gone_lane", TOP, ".cap_gone(k < 2 && op_gone[8 + (k & 1)])", ".cap_gone(k < 2 && op_gone[8])", [C("v35_operators_and_tia")]),
+    ("co_lost_serdes", TOP, "4'd0, s_lost}", "4'd0, 4'd0}", [C("v35_operators_and_tia")]),
+    ("co_lost_capture", TOP, "{2'b00, t_clost[1:0], 4'd0, s_lost}", "{2'b00, 2'b00, 4'd0, s_lost}", [C("v35_operators_and_tia")]),
+    ("co_level_trail", TM, "assign sout = {level, trail, lead};", "assign sout = {trail, level, lead};", [W("wiring")]),
+    ("co_bstb_active", SD, "assign sout = {st != IDLE, bstb, dout};", "assign sout = {bstb, st != IDLE, dout};", [W("wiring")]),
+    ("co_events", SD, "assign ev   = {ev1, ev0};", "assign ev   = {ev0, ev1};", [W("wiring")]),
+    ("co_cap_words", TOP, "t_ev[0],\n     t_cap[1], t_cap[0]}", "t_ev[0],\n     t_cap[0], t_cap[1]}", [W("wiring")]),
+    ("co_ev_words", TOP, "s_ev[3], s_ev[2], s_ev[1], s_ev[0], t_ev[5]", "s_ev[2], s_ev[3], s_ev[1], s_ev[0], t_ev[5]", [W("wiring")]),
+    ("co_tx_word_lane", TOP, "q_dout[(4 + k)*12 +: 12]", "q_dout[(4 + (k ^ 1))*12 +: 12]", [H("v99_start_gate")]),
+]
+
+
 def copy(name, edits, rtl):
     d = runner.OUT / f"mut_{name}"
     shutil.rmtree(d, ignore_errors=True); shutil.copytree(Path(rtl) / "src", d / "src")
@@ -196,7 +214,9 @@ def main():
     p = argparse.ArgumentParser(); p.add_argument("filter", nargs="*")
     p.add_argument("--rtl", default=str(runner.ROOT)); p.add_argument("--jobs", type=int, default=max(1, (os.cpu_count() or 2) - 2)); a = p.parse_args()
     pick = lambda n: not a.filter or any(x in n for x in a.filter)
-    work = [("mutant", n, [(f, o, w)], t) for n, f, o, w, t in MUTANTS + FIX_MUTANTS + (TIA2_MUTANTS if "TIA2" in runner.features(a.rtl) else []) + (PUSH_MUTANTS if "PUSH" in runner.features(a.rtl) else []) if pick(n)]
+    feat = runner.features(a.rtl); new = "SERDES" in feat
+    chip = [m for m in PUSH_MUTANTS if not (new and m[0] in REPLACED)] + (CHIP_OPS_MUTANTS if new else []) if "PUSH" in feat else []
+    work = [("mutant", n, [(f, o, w)], t) for n, f, o, w, t in MUTANTS + FIX_MUTANTS + (TIA2_MUTANTS if "TIA2" in runner.features(a.rtl) else []) + chip if pick(n)]
     work += [("fix", n, e, t) for n, e, t in NEXT if pick(n) and t]
     work += [("mutant", n, e, t + [ULS]) for n, e, t in TIMER_MUTANTS if "TIMER" in runner.features(a.rtl) and pick(n)]
     work += [("mutant", n, e, t) for n, e, t in SERDES_MUTANTS if "SERDES" in runner.features(a.rtl) and pick(n)]
