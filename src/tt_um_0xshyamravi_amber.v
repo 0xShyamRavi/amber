@@ -12,6 +12,7 @@
 //
 // Config words decoded here (the full map is in config/amber_cfg.v):
 //   0x580-0x58F  event select: word p picks the source of TIA event position p
+//   0x840-0x87F  no crossbar column: ignored
 //   0x907        pin set / clear enable: bit p gives pin p to its set / clear flop
 //   CTRL bit 3   clears the event-overflow flag (pulse)
 // uio[3:0] (the codec pairs) share the output-enable columns of uio[7:4]: uio[k] uses the column of
@@ -30,11 +31,12 @@ module tt_um_0xshyamravi_amber #(
   wire [12:0] p_lvl, p_rise, p_fall, p_rb;
   wire [5:0]  c_ev;
   wire [32:0] we;
+  wire        pins_en;
   wire [10:0] ca11;
   wire [63:0] cw64;
   amber_pins #(.NCODEC(2), .FILT(1), .LATCH(L2)) u_pins (.clk(clk), .rst_n(rst_n_s), .ui_in(ui_in),
     .uo_out(uo_out), .uio_in(uio_in), .uio_out(uio_out), .uio_oe(uio_oe), .sck(sck), .cs_n(cs_n),
-    .mosi(mosi), .miso(miso), .gpio_we(we[7] && ca11[2:0] != 3'd7), .codec_we(we[9:8]), .cfg_addr(ca11[2:0]),
+    .mosi(mosi), .miso(miso), .pins_en(pins_en), .gpio_we(we[7] && ca11[2:0] != 3'd7), .codec_we(we[9:8]), .cfg_addr(ca11[2:0]),
     .cfg_wdata(cw64[15:0]), .o_val(p_val), .o_oe(p_oe), .lvl(p_lvl), .rise(p_rise), .fall(p_fall),
     .rb(p_rb), .codec_ev(c_ev));
 
@@ -47,7 +49,7 @@ module tt_um_0xshyamravi_amber #(
   wire [7:0]  h_push_ready, h_full, h_empty;
   wire [95:0] h_pop_data;
   wire [7:0]  irq_src;
-  host_spi #(.NP(8)) u_spi (.clk(clk), .rst_n(rst_n_s), .sck(sck), .cs_n(cs_n), .mosi(mosi),
+  host_spi #(.NP(8), .NPU(4)) u_spi (.clk(clk), .rst_n(rst_n_s), .sck(sck), .cs_n(cs_n), .mosi(mosi),
     .miso(miso), .miso_oe(miso_oe), .cfg_we(h_we), .cfg_re(h_re), .cfg_addr(h_addr), .cfg_wdata(h_wdata),
     .cfg_rdata(h_rdata), .push(h_push), .push_data(h_push_data), .push_ready(h_push_ready), .full(h_full),
     .pop(h_pop), .pop_data(h_pop_data), .empty(h_empty), .irq_src(irq_src), .irq(irq));
@@ -66,9 +68,9 @@ module tt_um_0xshyamravi_amber #(
   wire [31:0] c_status;
   wire [31:0] f_cmd;
   wire [11:0] q_full;
-  amber_ctrl #(.SLOTS(4), .NREG(33), .FREE(33'h0_0000_0401)) u_ctrl (.clk(clk), .rst_n_pin(rst_n),
+  amber_ctrl #(.SLOTS(4), .NREG(33)) u_ctrl (.clk(clk), .rst_n_pin(rst_n),
     .rst_sync_n(rst_n_s), .ctrl_we(we_raw[10]), .ctrl_wdata(cw), .start(t_start), .halt_req(t_hreq),
-    .halt_ack(t_hack), .quiesced(quiesced), .cfg_we_in(we_raw), .cfg_we_out(we), .gp_ev(|{p_rise, p_fall}),
+    .halt_ack(t_hack), .quiesced(quiesced), .pins_en(pins_en), .cfg_addr(ca11), .cfg_we_in(we_raw), .cfg_we_out(we), .gp_ev(|{p_rise, p_fall}),
     .codec_ev(|c_ev), .pool_full(|q_full), .ev_ovf(t_ovf), .doorbell(f_cmd[31]), .irq_src(irq_src),
     .status(c_status));
   reg ovf_clr;
@@ -77,14 +79,14 @@ module tt_um_0xshyamravi_amber #(
   // ---------------- crossbar ----------------
   wire [52:0] xi;
   wire [57:0] xo;
-  xbar #(.M(53), .N(58), .C(1), .LATCH(L2), .OREG(0)) u_xb (.clk(clk), .cfg_we(we[1]), .cfg_addr(ca),
+  xbar #(.M(53), .N(58), .C(1), .LATCH(L2), .OREG(0)) u_xb (.clk(clk), .cfg_we(we[1] && !ca11[6]), .cfg_addr(ca),
     .cfg_wdata(cw[5:0]), .ctx(1'b0), .in(xi), .out(xo));
   localparam X0 = 19;     // first operator column
 
   // ---------------- local muxes ----------------
   wire [271:0] li_src;
   wire [33:0]  li;
-  op_lmux #(.NM(34), .NS(8), .LATCH(L2)) u_lmi (.clk(clk), .cfg_we(we[4]), .cfg_addr(ca[3:0]),
+  op_lmux #(.NM(34), .NS(8), .LATCH(L2)) u_lmi (.clk(clk), .cfg_we(we[4]), .cfg_addr({1'b0, ca[2:0]}),
     .cfg_wdata(cw), .src(li_src), .y(li));
   wire [79:0] lo_src;
   wire [9:0]  lo;
@@ -264,7 +266,7 @@ module tt_um_0xshyamravi_amber #(
     end
   endgenerate
   assign q_pop  = {h_pop[7:4], s_txt, h_pop[3:0]} | f_pop;
-  assign h_push_ready = {4'd0, q_pr[7:4]};
+  assign h_push_ready = {4'd0, q_pr[7:4] & ~f_push[7:4]};   // not when the TIA's entry was the one stored
   assign h_full       = {4'hf, q_full[7:4]};
   assign h_empty      = {q_empty[11:8], q_empty[3:0]};
   assign h_pop_data   = {q_dout[96 +: 48], q_dout[0 +: 48]};

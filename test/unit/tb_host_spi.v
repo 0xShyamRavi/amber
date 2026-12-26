@@ -49,8 +49,8 @@ module tb_host_spi;
     push_ready <= push & ~push_ready;
     if (|(push & push_ready)) begin pushed[np_] <= push_data; pport[np_] <= $clog2(push & push_ready); np_ <= np_ + 1; end
   end
-  reg [11:0] q [0:3]; integer qh = 0, qn = 3;
-  initial begin q[0] = 12'h5A1; q[1] = 12'h3B2; q[2] = 12'hFC3; end
+  reg [11:0] q [0:4]; integer qh = 0, qn = 3;
+  initial begin q[0] = 12'h5A1; q[1] = 12'h3B2; q[2] = 12'hFC3; q[3] = 12'h1D4; q[4] = 12'h2E5; end
   always @(posedge clk) begin
     if (pop[2]) qh <= qh + 1;
     if (pop & ~4'b0100) begin $display("FAIL pop on wrong port %b", pop); errors = errors + 1; end
@@ -90,10 +90,26 @@ module tb_host_spi;
     end
     xfer(8'h00, r0); xfer(8'h00, r1); check("pop empty hdr", r0[7], 1'b0);
     cs_hi;
+    // POP frames that stop after the data byte, or after the turnaround byte, lose nothing; x = 10 is no port
+    qn = 5;
+    for (i = 3; i < 5; i = i + 1) begin
+      cs_lo; xfer(8'h42, rxb); xfer(8'h00, rxb); cs_hi;
+      cs_lo; xfer(8'h4A, rxb); xfer(8'h00, rxb); xfer(8'h00, r0); xfer(8'h00, r1); cs_hi; check("pop x = 10", r0[7], 1'b0);
+      cs_lo; xfer(8'h42, rxb); xfer(8'h00, rxb); xfer(8'h00, r0); xfer(8'h00, r1); cs_hi;
+      check("single pop hdr", r0, {1'b1, 3'b0, q[i][11:8]}); check("single pop data", r1, q[i][7:0]);
+    end
+    check("pops", qh, 5);
+    // PUSH to a missing port sets its flag and does not block the next push; x = 9 does nothing
+    cs_lo; xfer(8'h35, rxb); xfer(8'h01, rxb); xfer(8'h11, rxb); cs_hi;
+    cs_lo; xfer(8'h39, rxb); xfer(8'h01, rxb); xfer(8'h22, rxb); cs_hi;
+    cs_lo; xfer(8'h30, rxb); xfer(8'h07, rxb); xfer(8'h33, rxb); cs_hi;
+    check("pushes after bad ports", np_, 4); check("push3", pushed[3], 12'h733); check("push3 port", pport[3], 0);
+    cs_lo; xfer(8'h50, rxb); for (i = 0; i < 6; i = i + 1) xfer(8'h00, r0); cs_hi; check("overflow flags", r0, 8'h20);
+    check("idle MISO, no interrupt", miso, 1'b0);
     // IRQ: mask 0x05, raise src 0 and 1 -> pending 03, irq (bit 0 masked in)
     cs_lo; xfer(8'h60, rxb); xfer(8'h05, rxb); xfer(8'h00, rxb); cs_hi;
-    irq_src = 8'h03; #200; check("irq", irq, 1'b1);
-    cs_lo; xfer(8'h50, rxb); xfer(8'h00, rxb); xfer(8'h00, r0); xfer(8'h00, r1); cs_hi;
+    irq_src = 8'h03; #200; check("irq", irq, 1'b1); check("interrupt on idle MISO", miso, 1'b1);
+    cs_lo; xfer(8'h50, rxb); check("first byte reads 0", rxb, 0); xfer(8'h00, rxb); xfer(8'h00, r0); xfer(8'h00, r1); cs_hi;
     check("status pend", r0, 8'h03); check("status mask", r1, 8'h05);
     cs_lo; xfer(8'h60, rxb); xfer(8'h05, rxb); xfer(8'h01, rxb); cs_hi; #200;
     check("irq cleared", irq, 1'b0);

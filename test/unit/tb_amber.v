@@ -55,14 +55,16 @@ module tb_amber;
     end
     #100 rst_n = 1;
     repeat (20) @(posedge clk);
-    for (m = 0; m < 6; m = m + 1) wr(12'h900 + m, 64'h0);   // GPIO: inputs, no filter, out pins plain
+    rd(12'h920, d); check("status after reset", d[19:0], 20'h00100);
+    check("no pin driven after reset", {uio_oe, uio_out, uo_out[6:0]}, 23'd0);
+    wr(12'h910, 64'h104);                                   // CTRL: global halt, guard on, pins off
+    repeat (20) @(posedge clk);
+    rd(12'h920, d); check("quiesced (real TIA acks)", d[17], 1'b1);
+    for (m = 0; m < 7; m = m + 1) wr(12'h900 + m, 64'h0);   // GPIO: inputs, no filter, out pins plain
     wr(12'h908, 64'h0); wr(12'h909, 64'h0);                 // codecs off
     wr(12'h907, 64'h0);                                     // pin set/clear: all pins from the crossbar
     repeat (10) @(posedge clk);
-    rd(12'h920, d); check("status after reset", d[15:0], 16'h0);
-    wr(12'h910, 64'h4);                                     // CTRL: global halt
-    repeat (20) @(posedge clk);
-    rd(12'h920, d); check("quiesced (real TIA acks)", d[17], 1'b1);
+    wr(12'h910, 64'h304);                                   // pins on, still halted
     // crossbar: column 0 (uo_out[0]) <- row 0 (ui_in[3] level)
     wr(12'h800, 64'd0);
     ui_hi = 5'h01; repeat (10) @(posedge clk);
@@ -92,9 +94,9 @@ module tb_amber;
     #1 check("doorbell cmd[31] (combinational)", dut.f_cmd[31], 1'b1);
     @(posedge clk); #1 release dut.t_cmd;
     repeat (4) @(posedge clk);
-    wr(12'h910, 64'h0);                                     // release halt
+    wr(12'h910, 64'h300);                                   // release halt
     repeat (20) @(posedge clk);
-    rd(12'h920, d); check("status released", d[15:0], 16'h0);
+    rd(12'h920, d); check("status released", d[19:0], 20'h80100);   // guard on, pins on, no guard error
     if (errors == 0) $display("PASS tb_amber"); else $display("FAILED tb_amber: %0d errors", errors);
     $finish;
   end

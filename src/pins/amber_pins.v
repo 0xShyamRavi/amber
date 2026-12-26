@@ -29,7 +29,8 @@ module amber_pins #(
   // host SPI
   output               sck, cs_n, mosi,
   input                miso,
-  // config (gpio: 6 words; codec i: 1 word)
+  input                pins_en,    // CTRL bit 9: 0 = uio are inputs, uo_out[6:0] = 0
+  // config (gpio: words 0-4 and 6; codec i: 1 word)
   input                gpio_we,
   input  [NCODEC-1:0]  codec_we,
   input  [2:0]         cfg_addr,
@@ -64,6 +65,6 @@ module amber_pins #(
   assign v  = {o_val[14:7 + 2*NCODEC], pv, o_val[6:0]};
   assign oe = {o_oe[7:2*NCODEC], poe};
   gpio_bank #(.NI(5), .NO(7), .NB(8), .FILT(FILT), .LATCH(LATCH)) u_gpio (.clk(clk), .rst_n(rst_n),
-    .cfg_we(gpio_we), .cfg_addr(cfg_addr), .cfg_wdata(cfg_wdata), .ui(ui_in[7:3]), .uo(uo), .uio_in(uio_in),
+    .cfg_we(gpio_we), .cfg_addr(cfg_addr), .cfg_wdata(cfg_wdata), .en(pins_en), .ui(ui_in[7:3]), .uo(uo), .uio_in(uio_in),
     .uio_out(uio_out), .uio_oe(uio_oe), .o_val(v), .o_oe(oe), .lvl(glvl), .rise(rise), .fall(fall), .rb(rb));
 endmodule
