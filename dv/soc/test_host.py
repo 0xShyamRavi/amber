@@ -719,3 +719,50 @@ async def v98_start_with_active_inputs(top):
     top._log.info(f"RESULT write pointers of FIFOs 0-3, 8, 9 at the end of the soft reset {empty}, at the start {entries}")
     assert all(b for b, _, _ in res.values()), "no event before the start: the test proves nothing"
     assert not any(x or o for _, x, o in res.values())
+
+
+@cocotb.test()
+async def v99_start_gate(top):
+    """R-FIX-14 (DV-07): from a reset to the TIA start, operators neither fill nor empty FIFOs. S0 receives from
+    ui_in[3], S1 sends FIFO 5, T0 captures edges of ui_in[3]; all run from the prescaler or freely."""
+    r = rng("v99"); h = Host(top, 15.0); d = h.d; bad = []
+    wr = lambda f: u(d.u_pool.g_fifo[f].wr)
+    # local mux j = 5k + 1 (SerDes tick) = 1: prescaler tick; j = 1 and 6, 3 bits each
+    sel = 1 << 3 | 1 << 18
+    cfg = {0xA60: 7, 0xA70: 0x07, 0xA80: 0x47, 0xA02: 5 | 3 << 3 | 1 << 10, 0x800 + 19 + 6: 0, 0x800 + 19: 0,
+           0x8C8: sel & 0xFFFF, 0x8C9: sel >> 16}
+    sent = []
+    async def line():                                       # what S1 sends: dout with its bit strobe
+        bits = []
+        while True:
+            await FallingEdge(top.clk)
+            if not u(d.rst_n_s): bits.clear(); sent.clear()
+            elif u(d.g_s[1].u.sout) >> 1 & 1:
+                bits.append(u(d.g_s[1].u.sout) & 1)
+                if len(bits) == 8: sent.append(sum(b << i for i, b in enumerate(bits))); bits.clear()
+    async def toggle():
+        while True: await h.clocks(r.randrange(20, 120)); h.pins ^= 1; h.drive()
+    async def grows(what, f=0):
+        a = wr(f); await h.clocks(260)
+        if wr(f) == a: bad.append(f"FIFO {f} no longer filled: {what}")
+    for _ in range(3):
+        await h.load(".slot 0 prio=1 start=A\n.state A\n  when f7 -> nop", cfg, start=False, backdoor=True)
+        jobs = [cocotb.start_soon(line()), cocotb.start_soon(toggle())]
+        await h.hold(); await h.ctrl(GUARD | HALT | SRST); await h.clocks(16); await h.irqctl(0, 0xFF)
+        data = [r.randrange(256) for _ in range(6)]; await h.push(1, 0, data)
+        flags = await h.read(RB + 2) >> 36 & 0xFFF; at = {}
+        async def start_state():
+            while not u(d.t_start): await FallingEdge(top.clk)
+            at.update(fifos=[wr(f) for f in (0, 1, 2, 3, 8, 9)], sent=len(sent))
+        w = cocotb.start_soon(start_state()); await h.ctrl(GUARD | PINS | RUN); await w
+        if any(at["fifos"]) or at["sent"] or flags: bad.append(f"at the start: entries in FIFOs 0-3, 8, 9 {at['fifos']}, bytes already sent {at['sent']}, drop flags {flags:03x}")
+        await h.clocks(900)
+        if sent != data: bad.append(f"sent {sent}, queued {data}")
+        await grows("running"); await grows("running", 8)
+        for bits, what in ((RUN | HALT, "global halt"), (RUN | 16, "slot halt"), (0, "run = 0"), (HALT, "halt with run = 0")):
+            await h.ctrl(GUARD | PINS | bits); await grows(what)
+        await h.ctrl(GUARD | HALT | SRST); await h.clocks(600)
+        if wr(0) or wr(8): bad.append(f"after a soft reset: FIFO 0 has {wr(0)}, FIFO 8 has {wr(8)} entries")
+        for j in jobs: j.cancel()
+    top._log.info(f"RESULT {len(bad)} deviations in 3 rounds; first: {bad[:2]}")
+    assert not bad

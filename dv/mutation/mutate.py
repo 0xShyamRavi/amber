@@ -83,7 +83,11 @@ FX12 = ("R-FIX-12", [(SPI, "pend <= (pend | (irq_src & ~src_q)) & ~rx;", "pend <
 FX13 = ("R-FIX-13", [("tia/tia_top.v", ".evclr({32'd0, evclr})", ".evclr({32'd0, evclr} | {64{start}})"),
                ("tia/tia_top.v", ".ovf_clr(ovf_clr), .cfg_we(cfg_we && cfg_addr == 12'h500)", ".ovf_clr(ovf_clr | start), .cfg_we(cfg_we && cfg_addr == 12'h500)")],
         [D("v96_start_clears_events"), D("v96_all_positions"), D("v97_resume_keeps_events"), H("v98_start_with_active_inputs"), H("v88_load_sequence")])
-NEXT = [FX11, FX12, FX13]            # approved, not yet in design's branches
+G14 = (TOP, "  wire tick;\n", "  reg gate; always @(posedge clk or negedge rst_n_s) if (!rst_n_s) gate <= 0; else if (t_start) gate <= 1;\n  wire tick;\n")
+G14P = (TOP, "t_ev[1][1], t_ev[0][1], h_push[3:0], s_rxv}", "t_ev[1][1] & gate, t_ev[0][1] & gate, h_push[3:0], s_rxv & {4{gate}}}")
+G14T = (TOP, ".tx_valid(!q_empty[4 + k])", ".tx_valid(!q_empty[4 + k] & gate)")
+FX14 = ("R-FIX-14", [G14, G14P, G14T], [H("v99_start_gate")])
+NEXT = [FX11, FX12, FX13, FX14]            # approved, not yet in design's branches
 FIXES = NEXT + [
     ("DV-01+02", [M1, M2], [H("v72_map_mapped_first"), H("v72_map_reverse"), H("v72_local_mux_write"), H("v72_xbar_alias")]),
     ("H1", [(SPI, "              if (!empty[x[PW-1:0]]) pop[x[PW-1:0]] <= 1'b1;\n", ""),
@@ -91,6 +95,14 @@ FIXES = NEXT + [
      [H("v75_pop_exact_frames"), H("v75_pop_single"), H("v75_pop_until_empty")]),
     ("H5", [(CT, "else if (ctrl_we) begin ctrl <= ctrl_wdata[8:0] & 9'h1fd;", "else if (ctrl_we) begin ctrl <= ctrl_wdata[8:0] & (ctrl_wdata[1] ? 9'h1fc : 9'h1fd);")], [H("v77_soft_reset")]),
     ("G-D4", [("pins/gpio_pin.v", "cnt == cfg[1:0] - 1", "cnt == cfg[1:0]")], [P("v81_filter")]),
+]
+
+
+# wrong versions of R-FIX-14, each must fail V-99
+GATE_MUTANTS = [
+    ("gate_no_tx", [G14, G14P], [H("v99_start_gate")]),
+    ("gate_no_capture", [G14, G14T, (TOP, "h_push[3:0], s_rxv}", "h_push[3:0], s_rxv & {4{gate}}}")], [H("v99_start_gate")]),
+    ("gate_on_run_bit", [(G14[0], G14[1], "  wire gate = u_ctrl.ctrl[0];\n  wire tick;\n"), G14P, G14T], [H("v99_start_gate")]),
 ]
 
 
@@ -111,6 +123,7 @@ def main():
     pick = lambda n: not a.filter or any(x in n for x in a.filter)
     work = [("mutant", n, [(f, o, w)], t) for n, f, o, w, t in (FIX_MUTANTS if a.fixes else MUTANTS) if pick(n)]
     work += [("fix", n, e, t) for n, e, t in (NEXT if a.fixes else FIXES) if pick(n) and t]
+    work += [("mutant", n, e, t) for n, e, t in GATE_MUTANTS if a.fixes and pick(n)]
     dirs = {n: copy(n, e, a.rtl) for _, n, e, _ in work}
     jobs = [(k, n, t) for k, n, _, tests in work for t in tests]
     # build once per copy and top, before the parallel runs share it
