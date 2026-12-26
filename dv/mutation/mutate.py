@@ -153,6 +153,33 @@ TIMER_MUTANTS = [("ti_" + n, [(TM, o, w)], [U(t) for t in ts]) for n, o, w, ts i
 ]]
 
 
+SD = "operators/op_serdes.v"
+X = lambda n: (("serdes_top", ["ops/serdes_top.v"]), "test_serdes", n)
+SERDES_MUTANTS = [("sd_" + n, [(SD, o, w)], [X(t) for t in ts] + [X("lockstep_serdes")]) for n, o, w, ts in [
+    ("msb_long", "wire [3:0] idx  = msb ? jmax - j : j;", "wire [3:0] idx  = msb ? (long ? 4'd7 : jmax) - j : j;", ["v51_tx_frames", "v51_rx_frames"]),
+    ("tag_last", "{rx_done, 3'd0}", "4'd0", ["v51_rx_frames"]),
+    ("parity_odd", "(pmode == 3'd2 && !pacc)", "(pmode == 3'd2 && pacc)", ["v51_tx_framing", "v53_rx_errors_and_tags"]),
+    ("parity_mark", "wire        pbit   = pmode == 3'd3 ||", "wire        pbit   = pmode == 3'd4 ||", ["v51_tx_framing"]),
+    ("suffix_short", "pc + 4'd1 == nsuf ||", "pc + 4'd1 >= (nsuf > 4'd14 ? 4'd14 : nsuf) ||", ["v51_tx_framing"]),
+    ("no_rearm", "|| (!dir && rearm))", ")", ["v52_rx_uart"]),
+    ("false_start_event", "st <= IDLE; pc <= 4'd0; end      // false start", "st <= IDLE; pc <= 4'd0; ev1 <= 1'b1; end", ["v52_rx_uart"]),
+    ("abort_keeps_count", "ferr <= 1'b0; wcnt <= 8'd0;", "ferr <= 1'b0; if (restart) wcnt <= 8'd0;", ["v54_word_counter"]),
+    ("start_keeps_count", "wire [7:0] wc = start_ev ? 8'd0 : wcnt;", "wire [7:0] wc = wcnt;", ["v54_word_counter"]),
+    ("count_only_ok_words", "ev0   <= wc == nw;", "ev0   <= wc == nw && !perr_n && !ferr_n;", ["v53_rx_errors_and_tags"]),
+    ("overrun_silent", "ev1 <= perr_n || ferr_n || rx_lost;", "ev1 <= perr_n || ferr_n;", ["v53_overrun"]),
+    ("underrun_silent", "ev1 <= dead && !aborted;", "ev1 <= 1'b0;", ["v53_underrun_long"]),
+    ("empty_start_silent", "if (tx_go && start_ev && !tx_valid && !tx_stale) ev1 <= 1'b1;", "", ["v52_tx_start_modes"]),
+    ("idle_waits_tick", "default: if (tick || !tail)", "default: if (tick)", ["v100_idle_level"]),
+    ("last_bit_cut", "tail  <= 1'b1;", "tail  <= 1'b0;", ["v100_idle_level", "v51_tx_frames"]),
+    ("cts_burst", "wire tx_next = dir && done && start != 2'd3;", "wire tx_next = dir && done;", ["v52_tx_start_modes"]),
+    ("em_fall", "(em[1] & ~sin[1] & ptick)", "(em[1] & sin[1] & ~ptick)", ["v51_rx_frames", "v53_protocol_settings"]),
+    ("hb_first_half", "wire        samp   = !hb || half;", "wire        samp   = !hb || half || !dir;", ["v51_rx_frames"]),
+    ("rx_before_start", "&& rx_en)", ")", ["v53_overrun"]),
+    ("pid_always", "(first ? rx_data[3:0] : 4'd0)", "rx_data[3:0]", ["v51_rx_frames", "v53_rx_errors_and_tags"]),
+    ("same_clock_tick", "if (!dir && st == IDLE && start_ev) begin first <= 1'b1; st <= st_first; end", "if (!dir && st == IDLE && start_ev) begin first <= 1'b1; st <= st_first; if (tick) begin nb <= 5'd1; sr <= din; end end", ["v52_start_tick"]),
+]]
+
+
 def copy(name, edits, rtl):
     d = runner.OUT / f"mut_{name}"
     shutil.rmtree(d, ignore_errors=True); shutil.copytree(Path(rtl) / "src", d / "src")
@@ -170,6 +197,7 @@ def main():
     work = [("mutant", n, [(f, o, w)], t) for n, f, o, w, t in MUTANTS + FIX_MUTANTS + (TIA2_MUTANTS if "TIA2" in runner.features(a.rtl) else []) + (PUSH_MUTANTS if "PUSH" in runner.features(a.rtl) else []) if pick(n)]
     work += [("fix", n, e, t) for n, e, t in NEXT if pick(n) and t]
     work += [("mutant", n, e, t + [ULS]) for n, e, t in TIMER_MUTANTS if "TIMER" in runner.features(a.rtl) and pick(n)]
+    work += [("mutant", n, e, t) for n, e, t in SERDES_MUTANTS if "SERDES" in runner.features(a.rtl) and pick(n)]
     dirs = {n: copy(n, e, a.rtl) for _, n, e, _ in work}
     jobs = [(k, n, t) for k, n, _, tests in work for t in tests]
     # build once per copy and top, before the parallel runs share it

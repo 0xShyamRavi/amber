@@ -25,6 +25,7 @@ def features(rtl=ROOT):
     t = (Path(rtl) / "src/tia/tia_top.v").read_text()
     f = [f for f, port in (("TIA2", "heads"), ("PUSH", "stall")) if re.search(rf"input .*\b{port}\b", t)]
     if "cap_entry" in (Path(rtl) / "src/operators/op_timer.v").read_text(): f.append("TIMER")
+    if "rx_gone" in (Path(rtl) / "src/operators/op_serdes.v").read_text(): f.append("SERDES")
     return f
 
 

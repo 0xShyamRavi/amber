@@ -17,13 +17,13 @@ import runner
 
 TFP = ("tfp_top", ["tfp/tfp_top.v"])
 SOC = ("soc_top", ["soc/soc_top.v"])
-TIM = ("timer_top", ["ops/timer_top.v"])
+OPS = {"test_timer": ("timer_top", ["ops/timer_top.v"]), "test_serdes": ("serdes_top", ["ops/serdes_top.v"])}
 
 
 LONG = {"v72_map_mapped_first", "v72_map_reverse", "v80_state_after_load_soft_reset", "xbar_select_sweep", "v22_waiting_entry", "v23_rewind_fifo_0_1", "v23_rewind_fifo_2_3"}
 
 
-NEEDS = {"test_actions": "TIA2", "test_push": "PUSH", "test_push_chip": "PUSH", "test_timer": "TIMER"}        # benches for features that not every RTL has
+NEEDS = {"test_actions": "TIA2", "test_push": "PUSH", "test_push_chip": "PUSH", "test_timer": "TIMER", "test_serdes": "SERDES"}        # benches for features that not every RTL has
 
 
 def names(path):
@@ -36,12 +36,12 @@ def jobs(a):
     for seed in range(1, a.seeds + 1):
         for chunk in range(0, a.programs, 10):
             out.append((TFP, "test_lockstep", "lockstep", dict(SEED=seed, FIRST=chunk, PROGRAMS=min(10, a.programs - chunk))))
-        for top, d in ((TFP, "tfp"), (SOC, "soc"), (TIM, "ops")):
+        for top, d in ((TFP, "tfp"), (SOC, "soc"), (None, "ops")):
             for f in sorted((runner.DV / d).glob("test_*.py")):
                 if f.stem == "test_lockstep" or f.stem in NEEDS and NEEDS[f.stem] not in runner.features(a.rtl): continue
                 for n in names(f"{d}/{f.name}"):
                     if seed == 1 or "SEED" in f.read_text().split(f"def {n}(")[1].split("@cocotb.test")[0] or "rng(" in f.read_text().split(f"def {n}(")[1].split("@cocotb.test")[0]:
-                        out.append((top, f.stem, n, dict(SEED=seed)))
+                        out.append((top or OPS[f.stem], f.stem, n, dict(SEED=seed)))
     out.sort(key=lambda j: j[2] not in LONG)          # longest first, so that the jobs pack well
     return [j for j in out if not a.filter or any(x in f"{j[1]}.{j[2]}" for x in a.filter)]
 
