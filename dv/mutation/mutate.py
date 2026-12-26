@@ -151,7 +151,7 @@ def main():
     # build once per copy and top, before the parallel runs share it
     with ThreadPoolExecutor(a.jobs) as ex:
         list(ex.map(lambda x: runner.build(x[1], [x[2]], dirs[x[0]]), {(n, t[0][0], t[0][1][0]) for _, n, t in jobs}))
-        env = dict(SEED=1, PROGRAMS=8, CLOCKS=1500, POOL_CLOCKS=12000)
+        env = dict(SEED=1, PROGRAMS=10, CLOCKS=2000, POOL_CLOCKS=12000)
         res = list(ex.map(lambda j: all(r[1] for r in runner.run(j[2][0][0], j[2][1], j[2][0][1], dirs[j[1]], j[2][2], env, tag=j[1])[0]), jobs))
     bad = 0
     for kind, n, _, _ in work:

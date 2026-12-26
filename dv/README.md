@@ -9,7 +9,7 @@ dv/run.py v72 test_pins          # tests whose name contains one of the words
 dv/run.py --rtl ../amber --spec  # another copy of the repo, known failures not excused
 dv/run.py lockstep --programs 1000 --seeds 3 -v
 dv/run.py v72_local_mux_write --vcd     # waveform in dv/build/
-dv/mutation/mutate.py            # deliberate bugs must be caught; trial fixes must pass
+dv/mutation/mutate.py            # deliberate bugs must be caught; trial fixes, if any, must pass
 ```
 
 Needs Icarus Verilog 12, Python 3.11 with `test/requirements.txt`, and the architect's `amber_python` folder
