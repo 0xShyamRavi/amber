@@ -1,4 +1,4 @@
-"""Checks for the run counter, glue cells and linear unit (V-55, V-56, V-58), from operators datasheet v0.10 sections 5, 6, 8.
+"""Checks for the run counter, glue cells and linear unit (V-55, V-56, V-58), from operators datasheet v0.11 sections 5, 6, 8.
 They drive a unit through a small adapter, so the same checks run on the architect's model (`on_model.py`) and, when the
 operators are rebuilt, on the RTL. Adapter: `cfg({word: value})` configures and resets; `await clock(**inputs)` runs one
 clock and returns the registered outputs as they are after its edge. Reference values: Python's binascii, the published
@@ -38,7 +38,7 @@ async def run_flag(u):
     r = rng("flag")
     for val in (0, 2, 3):
         for N in (1, 2, 3, 6, 11):
-            if val == 0 and N == 1: continue                     # open question Q12, see run_n1_any_value
+            if val == 0 and N == 1: continue                     # not allowed (datasheet 5.2), see run_n1_any_value
             for tsel, em in ((0, 0), (1, 0), (1, 1), (1, 2)):
                 bits = []
                 while len(bits) < 150: bits += [r.randrange(2)] * r.choice([1, 2, N - 1, N, N + 1, 2 * N])
@@ -47,15 +47,15 @@ async def run_flag(u):
                     o = await (step(u, b, em=em) if tsel else u.clock(din=b, tick=r.randrange(2)))
                     ev0 = c[i] == N; ev1 = bool(i and c[i - 1] >= N and c[i] != c[i - 1] + 1)
                     assert (o["ev0"], o["ev1"]) == (ev0, ev1), f"val={val} N={N} tsel={tsel} em={em} bit {i}: ev0, ev1 = {o['ev0']}, {o['ev1']}, expected {ev0}, {ev1}"
-                    assert o["dout"] == b and (not tsel or o["sstb"] == 1)
+                    assert o["dout"] == b and o["sstb"] == 1
 
 
 async def run_n1_any_value(u):
-    """Q12: val 0, N = 1. Every change starts a new run with count 1 = N, so by datasheet 5.2 each one gives ev0 (and ev1)."""
+    """val 0, N = 1: ev1 on every change (datasheet 5.2). ev0 needs N of at least 2 and is not checked."""
     await u.cfg({0: 1, 1: w1(0, 0)}); bits = [0, 0, 1, 1, 0, 1, 0, 0, 0, 1]; got = []
-    for b in bits: o = await step(u, b); got.append((o["ev0"], o["ev1"]))
-    want = [(int(i == 0 or b != bits[i - 1]), int(i > 0 and b != bits[i - 1])) for i, b in enumerate(bits)]
-    assert got == want, f"(ev0, ev1) {got}, expected {want}"
+    for b in bits: o = await step(u, b); got.append(o["ev1"])
+    want = [int(i > 0 and b != bits[i - 1]) for i, b in enumerate(bits)]
+    assert got == want, f"ev1 {got}, expected {want}"
 
 
 def stuff(bits, N, val):
@@ -70,24 +70,25 @@ async def run_insert_delete(u):
     """Insert against textbook stuffing (USB: a 0 after six 1s), also at the end of the data; the source holds its bit while
     sstb is missing. Delete gives the data back. A wrong stuff bit gives ev1 and is dropped too."""
     r = rng("stuff"); err = 0
-    for val, N in ((3, 6), (3, 1), (2, 5), (0, 2), (0, 5), (3, 6)):
+    for val, N, tsel in [(v, n, ts) for ts in (1, 0) for v, n in ((3, 6), (3, 1), (2, 5), (0, 2), (0, 5))]:   # by tick; one bit per clock
+        bit = lambda b: step(u, b, tsel, gap=3 * tsel)
         for k in range(8):
             data = [r.choice([val & 1, val & 1, val & 1, r.randrange(2)]) if val else r.choice([0, 0, 0, 1]) for _ in range(80)]
             if k == 0: data = [val & 1] * 40
-            line = stuff(data, N, val); await u.cfg({0: N, 1: w1(1, val)}); i, got = 0, []
+            line = stuff(data, N, val); await u.cfg({0: N, 1: w1(1, val, tsel)}); i, got = 0, []
             for _ in line:
-                o = await step(u, data[i] if i < len(data) else r.randrange(2)); got.append(o["dout"]); i += o["sstb"]
+                o = await bit(data[i] if i < len(data) else r.randrange(2)); got.append(o["dout"]); i += o["sstb"]
             assert got == line and i == len(data), f"insert val={val} N={N}: {got}, expected {line}"
-            await u.cfg({0: N, 1: w1(2, val)}); back = []
+            await u.cfg({0: N, 1: w1(2, val, tsel)}); back = []
             for b in line:
-                o = await step(u, b); assert not o["ev1"]
+                o = await bit(b); assert not o["ev1"]
                 if o["sstb"]: back.append(o["dout"])
             assert back == data, f"delete val={val} N={N}"
             at = [i for i in range(N, len(line)) if len(stuff_positions(data, N, val)) and i in stuff_positions(data, N, val)]
             if at:
-                j = at[0]; await u.cfg({0: N, 1: w1(2, val)})
-                for i, b in enumerate(line[:j]): await step(u, b)
-                o = await step(u, line[j] ^ 1); assert o["ev1"] and not o["sstb"], f"stuff error val={val} N={N}"; err += 1
+                j = at[0]; await u.cfg({0: N, 1: w1(2, val, tsel)})
+                for b in line[:j]: await bit(b)
+                o = await bit(line[j] ^ 1); assert o["ev1"] and not o["sstb"], f"stuff error val={val} N={N}"; err += 1
     assert err > 30
 
 

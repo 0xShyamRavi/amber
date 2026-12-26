@@ -37,14 +37,14 @@ def run(kind, src=None):
 
 MUTANTS = [("run", "old >= N", "old == N"), ("run", "self.cnt = min(self.cnt + 1, M16)\n                else", "self.cnt = (self.cnt + 1) & M16\n                else"),
            ("run", "if din == self.prev:\n                        ev1 = 1", "if din != self.prev:\n                        ev1 = 1"), ("run", "self.cnt = 1 if val == 0 else int(bit == (val & 1))", "self.cnt = 0"),
-           ("run", "sstb = 1 if tsel else 0", "sstb = 0"), ("run", "if mode in (1, 2):\n                        self.stuff = 1", "if mode == 1:\n                        self.stuff = 1"), ("glue", "(c - 1) % self.n", "max(c - 1, 0)"), ("glue", "i1 = self.ad[c] if dly else nin", "i1 = nin"),
+           ("run", "                sstb = 1  ", "                sstb = tsel  "), ("run", "if mode in (1, 2):\n                        self.stuff = 1", "if mode == 1:\n                        self.stuff = 1"), ("glue", "(c - 1) % self.n", "max(c - 1, 0)"), ("glue", "i1 = self.ad[c] if dly else nin", "i1 = nin"),
            ("glue", "if (not ensel) or b[c]:", "if True:"), ("glue", "self.q[c] if oreg else l", "l"),
            ("lin", "self.ev0 = int(self.r == res)", "self.ev0 = int(self.r == res and s)"), ("lin", "elif mode == 2 or s:", "elif s:"),
            ("lin", "if init_r:", "if init:"), ("lin", "(mode == 3 and not init)", "(mode == 3 and init)"), ("lin", "& 1) ^ xout", "& 1)")]
 
 
 if __name__ == "__main__":
-    bad = 0; known = {"run_n1_any_value"}                       # Q12, waits for the architect
+    bad = 0; known = set()                                      # checks that wait for an answer
     for k in C.CHECKS:
         for n, e in run(k).items(): bad += e is not None and n not in known; print("pass  " if e is None else "known " if n in known else "FAIL  ", n, e or "")
     if not bad:
