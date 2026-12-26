@@ -256,15 +256,15 @@ module tt_um_0xshyamravi_amber #(
     .ev_in(f_ev_in), .ftag(f_ftag), .ext(f_ext), .fne(f_fne));
 
   // ---------------- FIFO pool ----------------
-  // 0-3 SerDes rx -> host pop 0-3; 4-7 host push 0-3 -> SerDes tx; 8-9 capture timers, 10-11 matcher tags
-  // -> host pop 4-7. The fabric (TIA) pushes / pops any FIFO as well: its push wins the entry.
-  wire [143:0] q_din_op = {8'd0, pm_tag[1], 8'd0, pm_tag[0], t_cap[1][11:0], t_cap[0][11:0], {4{h_push_data}},
+  // 0-3 SerDes rx -> host pop 0-3; 4-7 host push 0-3 -> SerDes tx; 8-9 capture timers, 10-11 free for
+  // TIA and host -> host pop 4-7. The fabric (TIA) pushes / pops any FIFO as well: its push wins the entry.
+  wire [143:0] q_din_op = {24'd0, t_cap[1][11:0], t_cap[0][11:0], {4{h_push_data}},
                            s_rx[3][11:0], s_rx[2][11:0], s_rx[1][11:0], s_rx[0][11:0]};
   fifo_pool #(.NF(12), .MODE(0), .TXN(1), .TXNM(12'h00f), .PART(1), .SKID(1)) u_pool (.clk(clk), .rst_n(rst_n_s),
     .cfg_we(we[6] && !ca[4]), .cfg_addr(ca[4:0]), .cfg_wdata(cw), .push(q_push), .din(q_din), .push_ready(q_pr),
     .full(q_full), .pop(q_pop), .dout(q_dout), .empty(q_empty), .head_land(q_land), .wcommit(q_wc | {8'd0, f_txn[3:0]}),
     .wdrop(q_wd | {8'd0, f_txn[7:4]}), .rrelease(q_rr | {8'd0, f_txn[11:8]}), .rrewind(q_rewind));
-  assign q_push = {pm_ev[1], pm_ev[0], t_ev[1][1], t_ev[0][1], h_push[3:0], s_rxv} | f_push;
+  assign q_push = {2'b00, t_ev[1][1], t_ev[0][1], h_push[3:0], s_rxv} | f_push;
   generate
     for (k = 0; k < 12; k = k + 1) begin : g_qd
       assign q_din[k*12 +: 12] = f_push[k] ? f_din[k*12 +: 12] : q_din_op[k*12 +: 12];
@@ -287,7 +287,7 @@ module tt_um_0xshyamravi_amber #(
 
   // ---------------- read-back words (0x920-0x927) ----------------
   // 0 control status, 1 TIA status, 2 pool, 3 GPIO raw pads + codec events, 4 timer captures + timer
-  // events, 5 matcher tags / events, linear events, FSM, 6-7 SerDes words
+  // events, 5 matcher events, linear events, FSM, 6-7 SerDes words
   reg [63:0] t_stat;
   always @(posedge clk or negedge rst_n_s)
     if (!rst_n_s) t_stat <= 0;
@@ -295,7 +295,7 @@ module tt_um_0xshyamravi_amber #(
   assign rd_words = {
     {s_rx[3], s_rx[2]},                                                                    // 7
     {s_rx[1], s_rx[0]},                                                                    // 6
-    {21'd0, f_so, f_ev, pm_tag[2], pm_tag[1], pm_tag[0], pm_ev, ln_ev, pm_cb, pm_cm, g_so,
+    {21'd0, f_so, f_ev, 12'd0, pm_ev, ln_ev, pm_cb, pm_cm, g_so,
      r_ev[3], r_ev[2], r_ev[1], r_ev[0]},                                                  // 5
     {12'd0, s_ev[3], s_ev[2], s_ev[1], s_ev[0], t_ev[5], t_ev[4], t_ev[3], t_ev[2], t_ev[1], t_ev[0],
      t_cap[1], t_cap[0]},                                                                  // 4
@@ -309,5 +309,5 @@ module tt_um_0xshyamravi_amber #(
     .cfg_wdata(cw), .set(f_cmd[14:0]), .clr(f_cmd[29:15]), .val(xo[14:0]), .out(p_val));
   // OE: uio[7:4] from columns 15-18; uio[3:0] share them (codec tx_en / bidir mode 2)
   assign p_oe = {xo[18:15], xo[18:15]};
-  wire _unused = &{ena, irq, miso_oe, t_setctx, t_ctxv, t_act_a, t_act_b, f_cmd[30], 1'b0};
+  wire _unused = &{ena, irq, miso_oe, t_setctx, t_ctxv, t_act_a, t_act_b, f_cmd[30], pm_tag[0], pm_tag[1], pm_tag[2], 1'b0};
 endmodule

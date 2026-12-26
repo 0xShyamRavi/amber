@@ -7,10 +7,11 @@ module op_glue #(
   parameter NC = 8,
   parameter FULL = 1,
   parameter LOC = 0,             // 1: 2 crossbar inputs per cell (x0 -> i0, x1 -> i2); i1 = previous cell's
-                                 //    output (0 for cell 0), i3 = own registered output
+                                 //    output, i3 = own registered output
   parameter LATCH = 1,
-  parameter OREG = 0             // 1: register the array's outputs (the cell-to-cell chain stays
-                                 //    combinational; )
+  parameter OREG = 0             // 1: register the array's outputs. The cells then form a ring over these
+                                 //    registers (cell 0's neighbour is the last cell), one clock per cell.
+                                 //    0: combinational chain, cell 0's neighbour input is 0
 ) (
   input             clk, rst_n,
   input             cfg_we,
@@ -20,6 +21,7 @@ module op_glue #(
   output [NC-1:0]   sout
 );
   wire [NC-1:0] so;              // cell outputs before the optional output register
+  wire [NC-1:0] nb = OREG ? {sout[NC-2:0], sout[NC-1]} : {so[NC-2:0], 1'b0};   // neighbour inputs
   genvar k;
   generate
     if (OREG) begin : g_or
@@ -37,7 +39,7 @@ module op_glue #(
       wire [3:0] i;
       wire       qown;
       if (LOC) begin : g_loc
-        assign i = {qown, sin[2*k + 1], (k == 0) ? 1'b0 : so[(k == 0) ? 0 : k - 1], sin[2*k]};
+        assign i = {qown, sin[2*k + 1], nb[k], sin[2*k]};
       end else begin : g_xb
         assign i = sin[4*k +: 4];
       end
