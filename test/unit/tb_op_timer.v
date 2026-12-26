@@ -36,12 +36,12 @@ module tb_op_timer;
     edg = 0; repeat (4) @(negedge clk); edg = 1; run(12); chk("blanked edge", first, 11);
     cfg(9, 4, 0, 3 | GPOL); edg = 0; run(50); chk("gate closed", nl, 0); edg = 1; run(100); chk("gate open", nl, 10); edg = 0;
     // pulse: one shot per trig; wclk: 8 clocks high although the period counts prescaler ticks
-    cfg(20, 8, 0, 4 | OSH); run(60); chk("no shot before trig", nh + nl, 0); trig = 1; run(100); trig = 0; chk("one shot", nl, 1); chk("one shot level", nh, 7);   // a restart counts in its own clock
+    cfg(20, 8, 0, 4 | OSH); run(60); chk("no shot before trig", nh + nl, 0); trig = 1; run(100); trig = 0; chk("one shot", nl, 1); chk("one shot level", nh, 8);
     cfg(20, 8, 0, 4 | PSEL | WCLK); while (so[2]) @(negedge clk); while (!so[2]) @(negedge clk);
     nh = 0; while (so[2]) begin nh = nh + 1; @(negedge clk); end nl = 0; while (!so[2]) begin nl = nl + 1; @(negedge clk); end
     chk("wclk width", nh, 8); chk("wclk rest", nl, 13 * 4);
     // hold while trig is high
-    cfg(9, 4, 0, 1 | TMODE); run(15); trig = 1; run(50); chk("held", nl + nt, 0); chk("held level", nh <= 1, 1); trig = 0; run(10); chk("restarts after the hold", first, 9);
+    cfg(9, 4, 0, 1 | TMODE); run(15); trig = 1; run(50); chk("held", nl + nt, 0); chk("held level", nh <= 1, 1); trig = 0; run(12); chk("restarts after the hold", first, 10);
     // capture: ticks between edges, saturation, two entries, a capture in between is lost
     cfg(0, 0, 0, 5 | RISE | CPUSH); edg = 1; @(negedge clk); edg = 0; repeat (299) @(negedge clk);
     chk("first capture waits", push, 1); gone = 1; repeat (2) @(negedge clk); gone = 0; repeat (298) @(negedge clk);

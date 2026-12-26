@@ -13,7 +13,7 @@
 //   6     TIMEOUT   an accepted edge or a restart arms it; ev1 once when cnt reaches P; level = still running
 //
 // Tick: every clock (psel = 0) or the shared prescaler's tick (psel = 1).
-// trig: tmode = 0: a rising edge restarts. tmode = 1: held at 0, level low, while high; restarts when it falls.
+// trig: tmode = 0: a rising edge restarts (count 0, nothing counted in that clock). tmode = 1: held at 0, level low, while high; restarts when it falls.
 //
 // Config words: 0 P, 1 T, 2 {cpush, wclk, tmode, psel, oneshot, gpol, esel[1:0], mode[2:0]}, 3 B[7:0].
 // esel: bit 0 accepts rising, bit 1 falling edges. A write to word 2 restarts the timer.
@@ -64,24 +64,23 @@ module op_timer #(
   reg  [7:0]  blank;
   reg         run, armed, expired;
   reg         ge_t;                                     // cnt >= T
-  wire [15:0] c0    = go ? 16'd0 : cnt;                 // a restart counts in its own clock already
   wire [7:0]  b0    = go ? 8'd0 : blank;
   wire        run0  = run | go;
   wire        arm0  = armed | go;
   wire        exp0  = expired & ~go;
-  wire        below = (go | ~ge_t) & |T;                // c0 < T
+  wire        below = ~ge_t & |T;                       // cnt < T
   wire        load  = m_sync && edge_ok && b0 == 8'd0;
-  wire        step  = m_rate ? tk :
-                      m_cap  ? tk :
+  wire        step  = go ? 1'b0 :                       // a restart loads 0; its own clock does not count
+                      m_rate || m_cap ? tk :
                       m_tout ? tk && arm0 && !exp0 :
                       (tk || (m_pulse && wclk && below)) && !(m_gate && sin[0] != gpol) && !(m_pulse && osh && !run0);
-  wire [16:0] sum   = {1'b0, c0} + {1'b0, m_rate ? P : 16'd1};
-  wire        at_p  = c0 >= P;
+  wire [16:0] sum   = {1'b0, cnt} + {1'b0, m_rate ? P : 16'd1};
+  wire        at_p  = cnt >= P;
   wire        wrap  = m_clk && at_p;
   wire        done  = m_tout && !edge_ok && step && (at_p || sum[15:0] == P);      // the time-out expires
-  wire [15:0] csat  = (step && !(m_cap && sum[16])) ? sum[15:0] : c0;              // capture stops at 0xFFFF
+  wire [15:0] csat  = (step && !(m_cap && sum[16])) ? sum[15:0] : cnt;             // capture stops at 0xFFFF
   wire [15:0] cn    = load ? T :
-                      (edge_ok && (m_cap || m_tout)) || (step && wrap) ? 16'd0 : csat;
+                      go || (edge_ok && (m_cap || m_tout)) || (step && wrap) ? 16'd0 : csat;
   wire        run_n = run0 && !(m_pulse && osh && step && wrap);
   wire        lt_n  = cn < T;
   reg         lead, trail, level, ev1;
