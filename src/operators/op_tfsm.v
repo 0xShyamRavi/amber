@@ -39,7 +39,7 @@ module op_tfsm #(
   genvar e;
   generate
     for (e = 0; e < 64; e = e + 1) begin : g_e
-      tia_store #(.W(EW), .LATCH(LATCH)) u_e (.clk(clk), .en(tbl_we && tbl_addr == e), .d(tbl_wdata[EW-1:0]),
+      tia_store #(.W(EW), .LATCH(LATCH), .KEEP(0)) u_e (.clk(clk), .en(tbl_we && tbl_addr == e), .d(tbl_wdata[EW-1:0]),
                                                .q(tbl[e*EW +: EW]));
     end
   endgenerate

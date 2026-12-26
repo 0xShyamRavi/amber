@@ -24,7 +24,7 @@ module op_cfg #(
   generate
     for (i = 0; i < NW; i = i + 1) begin : g_w
       localparam WW = (i == NW - 1) ? CW - 16 * i : 16;
-      tia_store #(.W(WW), .LATCH(LATCH)) u_w (.clk(clk), .en(we && addr == i), .d(wdata[WW-1:0]),
+      tia_store #(.W(WW), .LATCH(LATCH), .KEEP(0)) u_w (.clk(clk), .en(we && addr == i), .d(wdata[WW-1:0]),
                                                .q(all[16*i +: WW]));
       if (WW < 16) begin : g_pad
         assign all[16*i + WW +: 16 - WW] = 0;
