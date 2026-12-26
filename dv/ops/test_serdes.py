@@ -1,5 +1,5 @@
 """SerDes at unit level: V-51 to V-54, V-100 and the cases of architect file 11. The bench builds the bits on the wire
-itself from operators datasheet v0.9 section 4 (`Cfg.wire`, `Cfg.frame`); the model is used only in `lockstep_serdes`."""
+itself from operators datasheet v0.10 section 4 (`Cfg.wire`, `Cfg.frame`); the model is used only in `lockstep_serdes`."""
 import os, random
 import cocotb
 from cocotb.triggers import Timer
@@ -150,7 +150,7 @@ async def tx_case(b, c, r, nwords=4, late=False, ctl=lambda t: 0, ctl_go=None, s
         for t in range(2, N): a[t] = None if a[t] and any(t - k in at for k in range(1, 5)) else a[t]
     cmp(c, "dout", [x & 1 for x in g], d); cmp(c, "active", [x >> 2 & 1 for x in g], a)
     cmp(c, "ev0", [x >> 3 & 1 for x in g], e0); cmp(c, "ev1", [x >> 4 & 1 for x in g], [0] * N)
-    if strobe and not c.hb: cmp(c, "bstb", [x >> 1 & 1 for x in g], bs)
+    if strobe: cmp(c, "bstb", [x >> 1 & 1 for x in g], bs)
     assert sum(x >> 1 & 1 for x in g) == wi * c.L, "one strobe per data bit"
     assert wi == nwords and not b.q, f"{wi} of {nwords} words sent. {c}"
 
@@ -175,15 +175,14 @@ async def v51_tx_framing(dut):
 
 @cocotb.test()
 async def v51_tx_half_bit_strobe(dut):
-    """Datasheet 4.6: bstb is high in the clock after the tick that launched a data bit. With hb that is the first of
-    its two ticks."""
+    """Datasheet 4.6: with hb, bstb follows the second tick of a data bit, and dout still holds that bit."""
     b, r = B(dut), rng("hb"); c = Cfg(L=8, dir=1, hb=1, npre=2, nsuf=2); await b.setup(c)
     at, lv = ticks(r, 40); b.q = [0xA5]
     for t in range(len(lv)): await b.clock(tick=lv[t])
     k = sorted(x for x in at); st = [t for t, x in enumerate(b.log) if x[0] & BSTB]
     launch = [k[2 + 2 * i] + 1 for i in range(8)]; second = [k[3 + 2 * i] + 1 for i in range(8)]
     dut._log.info(f"RESULT bstb comes after the {'first' if st == launch else 'second' if st == second else '?'} half of each bit")
-    assert st == launch
+    assert st == second and [b.log[t][0] & 1 for t in st] == [0xA5 >> i & 1 for i in range(8)]
 
 
 @cocotb.test()
@@ -207,7 +206,8 @@ async def v52_tx_start_modes(dut):
 @cocotb.test()
 async def v52_back_to_back_pool_timing(dut):
     """start 0, no framing, all words waiting, FIFO timing of an idle pool (next head 3 clocks after a pop): the words follow
-    with no gap (datasheet 4.3), one tick every 4 clocks and slower."""
+    with no gap (datasheet 4.3, 4.4), one tick every 4 clocks and slower. 17 and 25 bits need 5 clocks; at 4 only bits and order
+    are required."""
     b, r = B(dut), rng("b2b"); bad = {}
     for sp in (4, 5, 6):
         for L in range(1, 33):
@@ -218,7 +218,7 @@ async def v52_back_to_back_pool_timing(dut):
             assert val == bits, (sp, L, "bits or order wrong")
             if any(y - x != sp for x, y in zip(st, st[1:])): bad.setdefault(sp, []).append(L)
     dut._log.info(f"RESULT idle ticks between words, clocks per tick: word lengths {bad}")
-    assert not bad
+    assert not set(bad.pop(4, [])) - {17, 25} and not bad
 
 
 @cocotb.test()

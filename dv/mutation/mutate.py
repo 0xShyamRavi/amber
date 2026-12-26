@@ -174,6 +174,8 @@ SERDES_MUTANTS = [("sd_" + n, [(SD, o, w)], [X(t) for t in ts] + [X("lockstep_se
     ("cts_burst", "wire tx_next = dir && done && start != 2'd3;", "wire tx_next = dir && done;", ["v52_tx_start_modes"]),
     ("em_fall", "(em[1] & ~sin[1] & ptick)", "(em[1] & sin[1] & ~ptick)", ["v51_rx_frames", "v53_protocol_settings"]),
     ("hb_first_half", "wire        samp   = !hb || half;", "wire        samp   = !hb || half || !dir;", ["v51_rx_frames"]),
+    ("hb_strobe_early", "if (samp) begin\n              bstb <= 1'b1;", "if (dir ? !half : samp) bstb <= 1'b1;\n            if (samp) begin", ["v51_tx_half_bit_strobe", "v51_tx_frames"]),
+    ("burst_gap", "wire tx_next = dir && done && start != 2'd3;", "wire tx_next = 1'b0;", ["v52_back_to_back_pool_timing"]),
     ("rx_before_start", "&& rx_en)", ")", ["v53_overrun"]),
     ("pid_always", "(first ? rx_data[3:0] : 4'd0)", "rx_data[3:0]", ["v51_rx_frames", "v53_rx_errors_and_tags"]),
     ("same_clock_tick", "if (!dir && st == IDLE && start_ev) begin first <= 1'b1; st <= st_first; end", "if (!dir && st == IDLE && start_ev) begin first <= 1'b1; st <= st_first; if (tick) begin nb <= 5'd1; sr <= din; end end", ["v52_start_tick"]),
