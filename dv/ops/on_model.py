@@ -2,7 +2,7 @@
 """Runs checks_small.py on the architect's model (AMBER_MODEL), and shows with planted bugs that the checks can fail.
 Until the RTL of these operators is rebuilt, this checks the model against the datasheet."""
 import asyncio, os, re, sys, traceback, types
-sys.path[:0] = [os.path.dirname(os.path.abspath(__file__)), os.environ.get("AMBER_MODEL", "/mnt/c/Users/Shyam/Documents/Project/Amber/amber_python")]
+sys.path[:0] = [os.path.dirname(os.path.abspath(__file__)), os.environ["AMBER_MODEL"]]
 import checks_small as C
 from amber2.ops import operators
 SRC = open(operators.__file__).read()

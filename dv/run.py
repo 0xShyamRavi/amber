@@ -5,6 +5,7 @@
 
 --programs   lockstep programs per seed (each 2,000 clocks)
 --rtl        run on another copy of the repo (its src/), for example a design branch
+--gates      netlist of the RTL in --rtl: runs beside it in the chip tests, all outputs compared; the load goes over SPI
 --spec       do not excuse the known failures listed in known_failures.txt
 --vcd        write a waveform per test (one test at a time is sensible)
 Exit code 0 only if every test passed or is a known failure that still fails. Logs: dv/build/<top>_<hash>/run_*/log.txt
@@ -23,7 +24,7 @@ OPS = {"test_timer": ("timer_top", ["ops/timer_top.v"]), "test_serdes": ("serdes
 LONG = {"v72_map_mapped_first", "v72_map_reverse", "v80_state_after_load_soft_reset", "xbar_select_sweep", "v22_waiting_entry", "v23_rewind_fifo_0_1", "v23_rewind_fifo_2_3"}
 
 
-NEEDS = {"test_actions": "TIA2", "test_push": "PUSH", "test_push_chip": "PUSH", "test_timer": "TIMER", "test_serdes": "SERDES", "test_spi": "SERDES", "test_i2c": "SERDES"}        # benches for features that not every RTL has
+NEEDS = {"test_actions": "TIA2", "test_push": "PUSH", "test_push_chip": "PUSH", "test_timer": "TIMER", "test_serdes": "SERDES", "test_spi": "SERDES", "test_i2c": "SERDES", "test_gates": "GATES"}        # benches for features that not every RTL has
 
 
 def names(path):
@@ -52,8 +53,15 @@ def main():
     p.add_argument("--jobs", type=int, default=max(1, (os.cpu_count() or 2) - 2))
     p.add_argument("--programs", type=int, default=20); p.add_argument("--rtl", default=str(runner.ROOT))
     p.add_argument("--spec", action="store_true"); p.add_argument("--vcd", action="store_true"); p.add_argument("-v", action="store_true")
-    a = p.parse_args()
-    js, t0, bad, cov, kn = jobs(a), time.time(), [], {}, 0
+    p.add_argument("--gates", help="gate-level netlist (nl) of the RTL in --rtl: runs beside it in every chip test")
+    p.add_argument("--ci", action="store_true", help="exactly the tests of ci_tests.txt: they need no reference model")
+    a = p.parse_args(); runner.GATES = a.gates
+    if a.ci:
+        want = set((runner.DV / "ci_tests.txt").read_text().split()); a.programs = 0; js = [j for j in jobs(a) if f"{j[1]}.{j[2]}" in want]
+        gone = want - {f"{j[1]}.{j[2]}" for j in js}
+        if gone: sys.exit(f"tests of ci_tests.txt that do not exist or cannot run on this RTL: {sorted(gone)}")
+    else: js = jobs(a)
+    t0, bad, cov, kn = time.time(), [], {}, 0
     known = {} if a.spec else dict(l.split(None, 1) for l in (runner.DV / "known_failures.txt").read_text().splitlines() if l and l[0] != "#")
     if not a.vcd:
         for top in {j[0][0]: j[0] for j in js}.values(): runner.build(*top, rtl=a.rtl)

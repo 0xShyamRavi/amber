@@ -17,7 +17,7 @@ class Target:
 
     def __init__(self, h, mode, reply, lsb=False, tco=0):
         self.h, self.cpol, self.cpha, self.reply, self.lsb, self.tco = h, mode >> 1, mode & 1, reply, lsb, tco
-        self.log, self.t, self.x, self.job = [], 0, 0, cocotb.start_soon(self.run())
+        self.wave = []; self.log, self.t, self.x, self.job = [], 0, 0, cocotb.start_soon(self.run())
 
     def bit(self, k): return self.reply(k // 8) >> (k % 8 if self.lsb else 7 - k % 8) & 1
 
@@ -38,6 +38,8 @@ class Target:
             while out and out[0][0] <= self.t:
                 v = out.pop(0)[1]
                 if self.h.pins & 1 != v: self.h.pins = self.h.pins & ~1 | v; self.h.drive()
+            w = (sck, ss, mosi, self.h.pins & 1)
+            if not self.wave or self.wave[-1][1] != w: self.wave.append((self.t, w))
 
     def analyse(self, period):
         """Transfers as lists of bytes, with every rule of the guide checked on the logged edges."""

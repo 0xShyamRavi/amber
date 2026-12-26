@@ -25,6 +25,10 @@ Needs Icarus Verilog 12, Python 3.11 with `test/requirements.txt`, and the archi
 | `tfp/test_actions.py` | new TIA actions and head-arrival events, V-10 to V-13 and V-20 to V-24; runs only on RTL that has them |
 | `soc/` | the whole chip. `host.py`: SPI host and load sequence. `test_host.py`: V-70 to V-80. `test_pins.py`: V-79 to V-89, modes, codecs. `test_wiring.py`: every net between blocks against the datasheet tables. `test_spi.py`: the SPI controller program end to end, with a target written from the Motorola guide; needs the model's `programs/`. `test_i2c.py`: the same for the I2C controller, bus and target from NXP UM10204 |
 | `mutation/mutate.py` | mutants and trial fixes, on scratch copies |
+| `ci_tests.txt` | the tests that need no reference model. `run.py --ci` runs exactly these; `.github/workflows/dv.yaml` does it on every push, with the proofs of `formal/` |
+| `common/no_model/` | stands in for the reference model where `AMBER_MODEL` is not set: a test that uses the model fails, it never passes without it |
+| `soc/test_gates.py`, `run.py --gates` | the gate-level netlist beside the RTL on the same pins, every output compared in every clock |
+| `soc/test_waves.py` | pin-only VCD files of single transfers for sigrok, in `build/waves` |
 | `known_failures.txt` | tests that fail because an approved change is not built yet. Remove a line when its fix is merged |
 | `build/` | generated, not committed |
 

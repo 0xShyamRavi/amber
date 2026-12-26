@@ -11,13 +11,31 @@ from pathlib import Path
 ROOT = Path(__file__).resolve().parents[2]
 DV = ROOT / "dv"
 OUT = Path(os.environ.get("DV_OUT", DV / "build"))
-MODEL = os.environ.get("AMBER_MODEL", "/mnt/c/Users/Shyam/Documents/Project/Amber/amber_python")
+MODEL = os.environ.get("AMBER_MODEL") or str(DV / "common/no_model")       # the reference model is not in this repository
 
 
 def sources(rtl=ROOT):
     rtl = Path(rtl)
-    names = re.findall(r'^\s*-\s*"([^"]+\.v)"', (ROOT / "info.yaml").read_text(), re.M)
+    names = re.findall(r'^\s*-\s*"([^"]+\.v)"', next(p for p in (rtl / "info.yaml", ROOT / "info.yaml") if p.exists()).read_text(), re.M)
     return [str(rtl / "src" / n) for n in names] + sorted(str(p) for p in (ROOT / "test/models").glob("*.v"))
+
+
+GATES = None                                             # netlist for --gates
+
+
+def gate_files():
+    """The netlist under another module name, and the PDK cells as Icarus can use them: without the specify blocks, whose
+    `delayed_` nets it never drives, and with 0.1 ns from the clock to the output of a flip-flop, so that the zero-delay
+    clock tree cannot race. Functional only: no real delays."""
+    pdk = Path(os.environ.get("PDK_CELLS", Path.home() / "pdk/IHP-Open-PDK/ihp-sg13cmos5l/libs.ref/sg13cmos5l_stdcell/verilog"))
+    n = Path(GATES).read_text(); c = (pdk / "sg13cmos5l_stdcell.v").read_text(); d = OUT / ("gates_" + hashlib.sha1((n + c).encode()).hexdigest()[:10])
+    d.mkdir(parents=True, exist_ok=True)
+    n, k = re.subn(r"^module tt_um_0xshyamravi_amber\b", "module amber_gates", n, flags=re.M); assert k == 1
+    c = re.sub(r"\bspecify\b.*?\bendspecify\b", "", c, flags=re.S); c = re.sub(r"^\s*wire (delayed_\w+,?\s*)+;", "", c, flags=re.M)
+    c = re.sub(r"\bdelayed_", "", c); c, k = re.subn(r"^(\s*ihp_dff\w*) \(", r"\1 #0.1 (", c, flags=re.M); assert k
+    for f, t in (("netlist.v", n), ("cells.v", c)):
+        if not (d / f).exists(): (d / f).write_text(t)
+    return [str(d / "netlist.v"), str(d / "cells.v"), str(pdk / "sg13cmos5l_udp.v")]
 
 
 def features(rtl=ROOT):
@@ -26,11 +44,13 @@ def features(rtl=ROOT):
     f = [f for f, port in (("TIA2", "heads"), ("PUSH", "stall")) if re.search(rf"input .*\b{port}\b", t)]
     if "cap_entry" in (Path(rtl) / "src/operators/op_timer.v").read_text(): f.append("TIMER")
     if "rx_gone" in (Path(rtl) / "src/operators/op_serdes.v").read_text(): f.append("SERDES")
+    if GATES: f.append("GATES")
     return f
 
 
 def build(top, extra, rtl=ROOT, vcd=None):
     files = sources(rtl) + [str(DV / e) for e in extra]
+    if GATES: files = [f for f in files if "lgcp" not in f] + gate_files()      # both sides use the clock gate of the PDK
     h = hashlib.sha1((top + str(vcd)).encode())
     for f in files:
         h.update(Path(f).read_bytes())
@@ -79,6 +99,6 @@ def run(top, module, extra=(), rtl=ROOT, test=None, env=None, vcd=None, timeout=
             if tc.find("skipped") is None:
                 bad = tc.find("failure") is not None or tc.find("error") is not None
                 res.append((tc.get("name"), not bad))
-    if not res or "ASSUMPTION BROKEN" in log:                 # printed by the monitors for the formal assumptions
+    if not res or "ASSUMPTION BROKEN" in log or "GATES DIFFER" in log or "NO MODEL:" in log:                 # printed by the monitors for the formal assumptions
         res = [(test or module, False)]
     return res, log, work

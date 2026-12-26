@@ -25,7 +25,7 @@ class Bus:
     after bit b of a byte (1 to 9)."""
 
     def __init__(self, h, addr=0x50, reply=lambda i: (i * 29 + 0x43) & 255, nack_at=None, stretch=lambda b: 0, rise=0, hd=5, q=1):
-        self.soft = None; self.q = q; rise, hd = rise * q, hd * q                          # q = 4: the bus lives in quarter clocks, stretch() counts them too
+        self.wave = []; self.soft = None; self.q = q; rise, hd = rise * q, hd * q                          # q = 4: the bus lives in quarter clocks, stretch() counts them too
         self.h, self.addr, self.reply, self.nack_at, self.stretch, self.rise, self.hd = h, addr, reply, nack_at, stretch, rise, hd
         self.t, self.log, self.seen, self.bad, self.scl, self.sda = 0, [], [], [], 1, 1
         self.job = cocotb.start_soon(self.run())
@@ -47,7 +47,7 @@ class Bus:
             for k in (0, 1): up[k] = 0 if pull[k] else up[k] + 1
             scl, sda = int(up[0] > self.rise), int(up[1] > self.rise)
             top.uio_in.value = scl << 6 | sda << 7
-            if (scl, sda) != (self.scl, self.sda): self.log.append((self.t, scl, sda))
+            if (scl, sda) != (self.scl, self.sda): self.log.append((self.t, scl, sda)); self.wave.append((self.t, (scl, sda)))
             if scl and self.scl and sda != self.sda:
                 if not sda: self.seen.append("S"); mode, bits, nbyte = "addr", [], 0
                 else:
@@ -251,6 +251,10 @@ async def i2c_any_moment_fast(top): await any_moment(top, "Fm")
 
 @cocotb.test()
 async def i2c_any_moment_fast_plus(top): await any_moment(top, "Fm+")
+
+
+@cocotb.test()
+async def i2c_any_moment_standard(top): await any_moment(top, "Sm")
 
 
 @cocotb.test()

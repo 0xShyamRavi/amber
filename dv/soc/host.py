@@ -112,6 +112,8 @@ class Host:
     async def load(self, src=None, cfg=None, start=True, backdoor=False, profile="g1"):
         """Load sequence of section 8: every configuration word once, then run. backdoor=True puts the
         words straight into the latches and the SRAM: same result, for tests that are not about SPI."""
+        gates = "GATES" in os.environ.get("DV_FEATURES", "")
+        if gates: backdoor = False; self.top.cmp.value = 0; old = self.half; self.speed(15.0)      # the netlist has no back door
         if not backdoor:
             await self.reset(); await self.hold()
         mem, w = [0] * 256, {}
@@ -120,8 +122,9 @@ class Host:
             w.update({base + i: 0 for i in range(n)})
         ev = 0
         if src:
-            img = model_image(src, profile)
+            img = model_image(src, profile) if isinstance(src, str) else src                 # or a random program of progen
             mem, ev = img.mem, img.evmode
+            if isinstance(mem, dict): mem = [mem.get(i, 0) for i in range(256)]
             for s in range(4):
                 w.update({0x200 + 16 * s + j: v for j, v in enumerate(img.psel[s])})
                 w[0x300 + 2 * s], w[0x380 + s] = img.cu[s], img.prio[s]
@@ -151,6 +154,7 @@ class Host:
         assert not st >> 18 & 1, "guard error during the load"
         if start:                                            # steps 4 to 8 of host datasheet v0.4
             await self.start()
+        if gates: self.top.cmp.value = 1; self.half = old
 
 
 def stores(top):
