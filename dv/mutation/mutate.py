@@ -215,6 +215,20 @@ CHIP_OPS_MUTANTS = [
 ]
 
 
+FS, PM = "operators/op_tfsm.v", "operators/op_pm.v"
+K = lambda n: (("small_top", ["ops/small_top.v"]), "test_small", n)
+SMALL_MUTANTS = [
+    ("sm_ev_at_entry", FS, "evq <= step & eev;", "evq <= eev;", [K("v57_fsm_walk")]),
+    ("sm_no_restart", FS, "else if (cfg_we || tbl_we)", "else if (tbl_we)", [K("v57_fsm_restart")]),
+    ("sm_table_addr", FS, "tbl_we && tbl_addr == e)", "tbl_we && tbl_addr[4:0] == e % 32)", [K("v57_fsm_walk")]),
+    ("sm_index_geo2", "operators/op_tfsm_ix.v", "{s[4:0], code[0]}", "{s[4:0], 1'b0}", [K("v57_fsm_walk")]),
+    ("sm_shift_msb", PM, "assign chain_bit_out = sr[W-1];", "assign chain_bit_out = sr[W-2];", [K("v59_match_chain")]),
+    ("sm_chain_alone", PM, "(!ch || chain_match_in)", "1'b1", [K("v59_match_chain")]),
+    ("sm_event_level", PM, "evq <= m & ~mq;", "evq <= m;", [K("v59_match_masks")]),
+    ("sm_mask_bit", PM, "msk = c[W +: W];", "msk = {c[W+1 +: W-1], 1'b1};", [K("v59_match_masks")]),
+]
+
+
 def copy(name, edits, rtl):
     d = runner.OUT / f"mut_{name}"
     shutil.rmtree(d, ignore_errors=True); shutil.copytree(Path(rtl) / "src", d / "src")
@@ -231,7 +245,7 @@ def main():
     pick = lambda n: not a.filter or any(x in n for x in a.filter)
     feat = runner.features(a.rtl); new = "SERDES" in feat
     chip = [m for m in PUSH_MUTANTS if not (new and m[0] in REPLACED)] + (CHIP_OPS_MUTANTS if new else []) if "PUSH" in feat else []
-    work = [("mutant", n, [(f, o, w)], t) for n, f, o, w, t in MUTANTS + FIX_MUTANTS + (TIA2_MUTANTS if "TIA2" in runner.features(a.rtl) else []) + chip if pick(n)]
+    work = [("mutant", n, [(f, o, w)], t) for n, f, o, w, t in MUTANTS + FIX_MUTANTS + SMALL_MUTANTS + (TIA2_MUTANTS if "TIA2" in runner.features(a.rtl) else []) + chip if pick(n)]
     work += [("fix", n, e, t) for n, e, t in NEXT if pick(n) and t]
     work += [("mutant", n, e, t + [ULS]) for n, e, t in TIMER_MUTANTS if "TIMER" in runner.features(a.rtl) and pick(n)]
     work += [("mutant", n, e, t) for n, e, t in SERDES_MUTANTS if "SERDES" in runner.features(a.rtl) and pick(n)]

@@ -17,7 +17,7 @@ import runner
 
 TFP = ("tfp_top", ["tfp/tfp_top.v"])
 SOC = ("soc_top", ["soc/soc_top.v"])
-OPS = {"test_timer": ("timer_top", ["ops/timer_top.v"]), "test_serdes": ("serdes_top", ["ops/serdes_top.v"])}
+OPS = {"test_timer": ("timer_top", ["ops/timer_top.v"]), "test_serdes": ("serdes_top", ["ops/serdes_top.v"]), "test_small": ("small_top", ["ops/small_top.v"])}
 
 
 LONG = {"v72_map_mapped_first", "v72_map_reverse", "v80_state_after_load_soft_reset", "xbar_select_sweep", "v22_waiting_entry", "v23_rewind_fifo_0_1", "v23_rewind_fifo_2_3"}

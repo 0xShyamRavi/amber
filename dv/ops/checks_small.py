@@ -1,4 +1,4 @@
-"""Checks for the run counter, glue cells and linear unit (V-55, V-56, V-58), from operators datasheet v0.11 sections 5, 6, 8.
+"""Checks for the run counter, glue cells, linear unit, table FSM and matcher (V-55 to V-59), from operators datasheet v0.11 sections 5 to 9.
 They drive a unit through a small adapter, so the same checks run on the architect's model (`on_model.py`) and, when the
 operators are rebuilt, on the RTL. Adapter: `cfg({word: value})` configures and resets; `await clock(**inputs)` runs one
 clock and returns the registered outputs as they are after its edge. Reference values: Python's binascii, the published
@@ -229,4 +229,106 @@ async def lin_lfsr(u):
         assert hit == [n - 1, 2 * n - 1], (L, hit[:4])
 
 
-CHECKS = {"run": [run_flag, run_n1_any_value, run_insert_delete, run_restart_and_saturation], "glue": [glue_random, glue_recipes], "lin": [lin_crc, lin_random, lin_lfsr]}
+# ------------------------------------------------------------------ table FSM (V-57); u.cfg({0: geo}, table)
+def entry(ns, out, dsel, ev): return ev << 10 | dsel << 9 | out << 5 | ns
+
+
+async def fsm_walk(u):
+    """Three geometries, random tables: every one of the 64 entries is taken, with and without dwell; unused code bits are random."""
+    r = rng("fsm")
+    for geo, (ns, nc) in enumerate(((8, 8), (16, 4), (32, 2))):
+        for dw in (0, 1, None):                                            # all entries every clock, all by dwell, mixed
+            hit = set()
+            for k in range(4):
+                E = [(r.randrange(32), r.randrange(16), r.randrange(2) if dw is None else dw, r.randrange(2)) for _ in range(64)]
+                await u.cfg({0: geo}, [entry(*e) for e in E]); s = o = 0
+                for t in range(700):
+                    c, d = r.randrange(8), int(r.random() < .6); i = s % ns * nc + c % nc; n, x, ds, ev = E[i]; got = await u.clock(code=c, dwell=d); e0 = 0
+                    if d or not ds: s, o, e0 = n, x, ev; hit.add(i)
+                    assert (got["out"], got["ev0"]) == (o, e0), f"geo {geo} clock {t} entry {i}: {got}, expected out {o} ev0 {e0}"
+            assert len(hit) == 64, (geo, dw, len(hit))
+
+
+async def fsm_restart(u):
+    """A write to the geometry word puts the state back to 0, from every state."""
+    for s in range(1, 32):
+        T = [entry(s, 1, 1, 0)] * 2 + [entry(k // 2, 2, 1, 0) for k in range(2, 64)]         # 0 -> s, then stay
+        await u.cfg({0: 2}, T)
+        for _ in range(3): o = await u.clock(code=0, dwell=1)
+        assert o["out"] == 2
+        await u.write(0, 2); o = [(await u.clock(code=1, dwell=1))["out"] for _ in range(3)]
+        assert o == [1, 2, 2], (s, o)                                                         # entry 1 of state 0 again, then state s
+
+
+# ------------------------------------------------------------------ matcher (V-59); u.lat: clocks from the shift to the match
+def mcfg(pat, mask, chain=0, em=0): return {0: pat & 0xFFFF, 1: pat >> 16, 2: mask & 0xFFFF, 3: mask >> 16, 4: chain | em << 1}
+
+
+async def match_run(u, units, r, clocks, bits, em=0, p=.7, own=False):
+    """units: [(pattern, mask, chain)] for M0 to M2. bits[k]: stream of unit k. The expected level comes from the list of the
+    bits received so far, with zeros before them; ev0 is the rise of the level."""
+    await u.cfg({k: mcfg(*c, em) for k, c in enumerate(units)}); rec = [[0] * 96 for _ in range(3)]; s0 = [0] * 3; q = []; last = [None] * 3; n = [0, 0, 0]; seen = 0
+    for t in range(clocks):
+        din, stb = [r.randrange(2) for _ in range(3)], [0, 0, 0]
+        for k in range(3):
+            if units[k][2]: stb[k] = r.randrange(2) if own else stb[k - 1]; continue
+            stb[k] = int(r.random() < p); go = [stb[k], stb[k] and not s0[k], s0[k] and not stb[k], stb[k] != s0[k]][em]
+            if go: din[k] = bits[k][n[k]] if n[k] < len(bits[k]) else din[k]; n[k] += 1; rec[k].append(din[k])
+        s0 = stb; lv = []; base, older = 0, 0
+        for k, (pat, mask, ch) in enumerate(units):
+            base, older = (base, older + 32) if ch else (k, 0)              # a chained unit holds the 32 bits before those of its predecessor
+            w = rec[base][len(rec[base]) - older - 32:len(rec[base]) - older]
+            lv.append(int(all(w[31 - j] == pat >> j & 1 for j in range(32) if mask >> j & 1) and (not ch or lv[k - 1])))
+        q.append(lv); o = await u.clock(din=din, stb=stb)
+        if t < u.lat: continue
+        want = q[t - u.lat]; assert o["match"] == want, f"clock {t}: match {o['match']}, expected {want}, units {units}"
+        if None not in last: assert o["ev0"] == [int(a and not b) for a, b in zip(want, last)], f"clock {t}: ev0 {o['ev0']}"; seen += sum(o["ev0"])
+        last = want
+    return seen
+
+
+def cut(bits, at, n=32): return sum(bits[at - 1 - j] << j for j in range(n))      # the word whose bit 0 is the bit received last
+
+
+async def match_masks(u):
+    """Single units with random masks and patterns taken from the stream; mask 0; contents after reset; gaps and back to back."""
+    r, seen = rng("masks"), 0
+    for k in range(25):
+        S = [[r.randrange(2) for _ in range(300)] for _ in range(3)]
+        U = [(cut(S[i], r.randrange(32, 200)), r.choice([0xFFFFFFFF, r.getrandbits(32), 1 << r.randrange(32), 0xFFFF0000, 0xFF]), 0) for i in range(3)]
+        if k == 0: U = [(0, 0xFFFFFFFF, 0), (0x5A5A5A5A, 0, 0), (1, 0xFF, 0)]                      # match on the contents after reset
+        seen += await match_run(u, U, r, 260, S, p=r.choice([1, .7, .3]))
+    assert seen > 200, seen
+
+
+async def match_chain(u):
+    """64 bits (M0 + M1, M1 + M2) and 96 bits; a wrong bit anywhere in the word prevents the match."""
+    r = rng("chain"); full = 0xFFFFFFFF
+    for k in range(24):
+        S = [r.randrange(2) for _ in range(300)]; at = r.randrange(100, 200); w = [cut(S, at), cut(S, at - 32), cut(S, at - 64)]
+        if k % 3 == 0: U, B, hi = [(w[0], full, 0), (w[1], full, 1), (w[2], full, 1)], [S, [], []], 3
+        elif k % 3 == 1: U, B, hi = [(w[0], full, 0), (w[1], full, 1), (r.getrandbits(32), full, 0)], [S, [], []], 2
+        else: U, B, hi = [(r.getrandbits(32), full, 0), (w[0], full, 0), (w[1], full, 1)], [[], S, []], 2
+        n = await match_run(u, U, r, 420, B); assert n == hi, (k, n, hi)
+        i = r.randrange(hi) + (k % 3 == 2); U[i] = (U[i][0] ^ 1 << r.randrange(32), full, U[i][2])
+        assert await match_run(u, U, r, 420, B) < hi
+
+
+async def match_uses(u):
+    """USB SYNC after NRZI decode, Ethernet SFD after 56 bits of preamble, I2C address with the R/W bit masked."""
+    r = rng("uses"); sync = [0] * 7 + [1]; sfd = [1, 0] * 28 + [1, 0, 1, 0, 1, 0, 1, 1]; adr = [int(c) for c in "1010000"] + [r.randrange(2)]
+    noise = [1] * 40
+    n = await match_run(u, [(0x01, 0xFF, 0), (0xAAAAAAAB, 0xFFFFFFFF, 0), (0xA0, 0xFE, 0)], r, 260, [noise + sync, noise + sfd + [1] * 8, noise + adr], p=.6)
+    assert n >= 3
+
+
+async def match_edges(u):
+    """The four strobe edge modes; a chained unit shifts on its predecessor's strobe, its own strobe input is ignored."""
+    r = rng("edges")
+    for em in (0, 1, 2, 3):
+        S = [r.randrange(2) for _ in range(300)]; at = 80
+        await match_run(u, [(cut(S, at), 0xFFFFFFFF, 0), (cut(S, at - 32), 0xFFFFFFFF, 1), (3, 7, 0)], r, 500, [S, [], S], em=em, p=.5, own=True)
+
+
+CHECKS = {"run": [run_flag, run_n1_any_value, run_insert_delete, run_restart_and_saturation], "glue": [glue_random, glue_recipes], "lin": [lin_crc, lin_random, lin_lfsr],
+          "fsm": [fsm_walk, fsm_restart], "match": [match_masks, match_chain, match_uses, match_edges]}
