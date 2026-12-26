@@ -19,7 +19,8 @@ CODEC = 0x908
 CTRL = 0x910
 READBACK = 0x920
 GLUE = 0xA00 + 16 * 15
-MATCHER = 0xA00 + 16 * 19
+# every configuration word outside the TIA: (first word, count)
+CONFIG = ((XBAR, 58), (0x880, 65), (LOCAL_MUX, 10), (0x8F4, 1), (GPIO, 10), (0xA00, 22 * 16))
 CTRL_SOFT_RESET, CTRL_HALT, CTRL_GUARD, CTRL_PINS = 1 << 1, 1 << 2, 1 << 8, 1 << 9
 QUIESCED, GUARD_ERROR, PINS_ON = 1 << 17, 1 << 18, 1 << 19
 
@@ -68,13 +69,18 @@ class Host:
     async def write(self, addr, data, nbytes=8):
         await self.frame([0x10 | addr >> 8, addr & 0xFF, nbytes - 1, *data.to_bytes(nbytes, "little")])
 
+    async def fill(self, addr, count):
+        """Write 0 to `count` words in one frame."""
+        await self.frame([0x10 | addr >> 8, addr & 0xFF, 1] + [0, 0] * count)
+
     async def read(self, addr):
         rx = await self.frame([0x20 | addr >> 8, addr & 0xFF, 7] + [0] * 9)
         return int.from_bytes(bytes(rx[4:]), "little")
 
 
 async def start(dut):
-    """Reset, halt the engine, put every pin in its plain state, soft reset, then enable the pins."""
+    """Reset, halt the engine, clear the configuration, soft reset, then enable the pins. The TIA is never
+    started, so its own words stay unwritten."""
     cocotb.start_soon(Clock(dut.clk, CLK_PS, "ps").start())
     dut.ena.value = 1
     dut.uio_in.value = 0
@@ -85,10 +91,8 @@ async def start(dut):
     await ClockCycles(dut.clk, 20)
     assert dut.uio_oe.value.to_unsigned() == 0 and dut.uo_out.value.to_unsigned() & 0x7F == 0, "pins driven after reset"
     await host.write(CTRL, CTRL_HALT | CTRL_GUARD)
-    for i in range(7):
-        await host.write(GPIO + i, 0)
-    for addr in (CODEC, CODEC + 1, PIN_SETCLR):
-        await host.write(addr, 0)
+    for first, count in CONFIG:
+        await host.fill(first, count)
     # soft reset: keeps the configuration, clears what ran on random settings
     await host.write(CTRL, CTRL_HALT | CTRL_GUARD | CTRL_SOFT_RESET, nbytes=2)
     await ClockCycles(dut.clk, 16)
@@ -130,14 +134,13 @@ async def test_crossbar_pin_to_pin(dut):
 
 @cocotb.test()
 async def test_readback_alignment(dut):
-    """Each matcher's tag (a config value) reads back at its documented place in word 5."""
+    """The glue outputs read back at their documented place in word 5, and the free bits read 0."""
     host = await start(dut)
-    tags = (0x9, 0x6, 0xD)
-    for i, tag in enumerate(tags):
-        await host.write(MATCHER + 16 * i + 4, tag)
-    word = await host.read(READBACK + 5)
-    got = tuple(word >> (26 + 4 * i) & 0xF for i in range(3))
-    assert got == tags, f"word 5 = {word:016x}: tags {got}, expected {tags}"
+    for pattern in (0b101001, 0b010110):
+        for cell in range(6):
+            await host.write(GLUE + 2 * cell, 0xFFFF * (pattern >> cell & 1))      # constant output
+        word = await host.read(READBACK + 5)
+        assert word >> 8 & 0x3F == pattern and word >> 26 & 0xFFF == 0, f"word 5 = {word:016x}"
 
 
 @cocotb.test()

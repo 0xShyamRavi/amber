@@ -17,7 +17,7 @@ module tb_tia_top;
   wire [SLOTS*32-1:0] pop, push, cmd;
   wire busy, ev_ovf;
   always #5 clk = ~clk;
-  tia_top #(.WIN(WIN), .CFGL(CFGL), .NPSV(NPSV), .KEEPH(KEEPH), .ICG(ICG)) dut (.clk(clk), .rst_n(rst_n), .start(start), .halt_req(halt_req), .halt_ack(halt_ack),
+  tia_top #(.WIN(WIN), .CFGL(CFGL), .NPSV(NPSV), .KEEPH(KEEPH), .ICG(ICG)) dut (.clk(clk), .rst_n(rst_n), .start(start), .halt_req(halt_req), .stall(4'd0), .halt_ack(halt_ack),
     .cfg_we(cfg_we), .cfg_addr(cfg_addr), .cfg_wdata(cfg_wdata), .ev_in(ev_in), .ftag(ftag),
     .fne(fne), .ext(ext), .heads(144'd0), .push_tag(), .txn(), .rewind(4'd0), .ha_mode(), .ovf_clr(ovf_clr), .act_a(act_a), .act_b(act_b), .fire_valid(fire_valid),
     .cur_state(cur_state), .ready(ready), .busy(busy), .push_data(push_data), .pop(pop),

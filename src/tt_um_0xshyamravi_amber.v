@@ -106,7 +106,9 @@ module tt_um_0xshyamravi_amber #(
   wire [1:0]  s_ev [0:3];
   wire [2:0]  s_si [0:3];
   wire [31:0] s_rx [0:3];
-  wire [3:0]  s_rxv, s_txt;
+  wire [3:0]  s_rxv, s_txt, s_hv, s_lost;      // hv / hd: received entries waiting for the pool
+  wire [11:0] s_hd [0:3];
+  wire [5:0]  t_cpush, t_clost;
   wire [1:0]  r_so [0:3];
   wire [1:0]  r_ev [0:3];
   wire [1:0]  r_si [0:3];
@@ -122,19 +124,27 @@ module tt_um_0xshyamravi_amber #(
 
   wire [11:0]  q_push, q_pop, q_pr, q_empty;
   wire [143:0] q_din, q_dout;
+  // operators leave the FIFOs alone from a reset until the TIA start: what they do while the host still
+  // loads would fill or drain them (a halt does not close the gate again)
+  reg          started;
+  always @(posedge clk or negedge rst_n_s) if (!rst_n_s) started <= 1'b0; else if (t_start) started <= 1'b1;
+  wire [11:0]  q_gone, op_gone, f_lost;        // see the FIFO pool below
   reg  [11:0]  q_wc, q_wd, q_rr, q_rw;
 
   genvar k;
   generate
     for (k = 0; k < 6; k = k + 1) begin : g_t
       op_timer #(.W(16), .CAP(k < 2), .FULL(1), .LATCH(L2)) u (.clk(clk), .rst_n(rst_n_s), .cfg_we(we[11 + k]),
-        .cfg_addr(ca[3:0]), .cfg_wdata(cw), .tick(tick), .sin(t_si[k]), .sout(t_so[k]), .ev(t_ev[k]), .cap(t_cap[k]));
+        .cfg_addr(ca[3:0]), .cfg_wdata(cw), .tick(tick), .sin(t_si[k]), .sout(t_so[k]), .ev(t_ev[k]), .cap(t_cap[k]),
+        .cap_en(started), .cap_gone(k < 2 && op_gone[8 + (k & 1)]), .cap_push(t_cpush[k]), .cap_lost(t_clost[k]));
     end
     for (k = 0; k < 4; k = k + 1) begin : g_s
       op_serdes #(.WMAX(32), .FULL(1), .LATCH(L2)) u (.clk(clk), .rst_n(rst_n_s), .cfg_we(we[18 + k]),
         .cfg_addr(ca[3:0]), .cfg_wdata(cw), .sin(s_si[k]), .sout(s_so[k]), .ev(s_ev[k]),
-        .tx_word({20'd0, q_dout[(4 + k)*12 +: 12]}), .tx_valid(!q_empty[4 + k]), .tx_take(s_txt[k]),
+        .tx_word({20'd0, q_dout[(4 + k)*12 +: 12]}), .tx_valid(!q_empty[4 + k] && started), .tx_take(s_txt[k]),
         .rx_word(s_rx[k]), .rx_valid(s_rxv[k]));
+      push_hold #(.W(12)) u_rxh (.clk(clk), .rst_n(rst_n_s), .in_v(s_rxv[k] && started), .d(s_rx[k][11:0]),
+        .gone(op_gone[k]), .push(s_hv[k]), .q(s_hd[k]), .lost(s_lost[k]));
       op_run #(.CNT(16), .NW(16), .FULL(1), .LATCH(L2), .OREG(1)) u_r (.clk(clk), .rst_n(rst_n_s), .cfg_we(we[22 + k]),
         .cfg_addr(ca[3:0]), .cfg_wdata(cw), .sin(r_si[k]), .sout(r_so[k]), .ev(r_ev[k]));
     end
@@ -227,6 +237,7 @@ module tt_um_0xshyamravi_amber #(
   wire [11:0]  ha_mode, q_land;
   wire [11:0]  q_discard, q_rewound;
   wire [63:0]  t_txn;
+  wire [3:0]   t_stall;
   wire [63:0]  f_ev_in, f_ftag, f_ext;
   wire [15:0]  f_fne;
   wire [3:0]   t_fire, t_ready, t_setctx;
@@ -235,7 +246,7 @@ module tt_um_0xshyamravi_amber #(
   wire [31:0]  t_act_b;
   wire         t_busy;
   tia_top #(.SLOTS(4), .WIN(4), .CFGL(2), .NPSV(32'h08081010), .ICG(ICG)) u_t (.clk(clk), .rst_n(rst_n_s),
-    .start(t_start), .halt_req(t_hreq), .halt_ack(t_hack), .cfg_we(we[0]), .cfg_addr({1'b0, ca11}),
+    .start(t_start), .halt_req(t_hreq), .stall(t_stall), .halt_ack(t_hack), .cfg_we(we[0]), .cfg_addr({1'b0, ca11}),
     .cfg_wdata(cw64), .ev_in(f_ev_in), .ftag(f_ftag), .fne(f_fne), .ext(f_ext), .heads(q_dout), .rewind(q_rewound[3:0]), .ha_mode(ha_mode), .ovf_clr(ovf_clr),
     .act_a(t_act_a), .act_b(t_act_b), .fire_valid(t_fire), .cur_state(t_state), .ready(t_ready),
     .busy(t_busy), .push_data(t_pd), .push_tag(t_ptag), .txn(t_txn), .pop(t_pop), .push(t_push), .cmd(t_cmd), .setctx(t_setctx),
@@ -249,6 +260,7 @@ module tt_um_0xshyamravi_amber #(
   tia_fabric #(.SLOTS(4), .NF(12), .NOE(35), .NSEL(16), .NSRC(32), .NME(1), .REG(1), .REGCMD(0), .LATCH(L2)) u_fab (
     .clk(clk), .rst_n(rst_n_s), .t_pop(t_pop), .t_push(t_push), .t_cmd(t_cmd), .t_push_data(t_pd),
     .t_push_tag(t_ptag), .t_txn(t_txn), .f_txn(f_txn),
+    .push_gone(q_gone), .stall(t_stall), .push_lost(f_lost),
     .f_push(f_push), .f_pop(f_pop), .f_din(f_din), .cmd(f_cmd),
     .cfg_we(we[0] && ca11[10:4] == 7'h58), .cfg_addr(ca11[3:0]), .cfg_wdata(cw64[4:0]),
     .op_ev(op_ev), .gp_src({c_ev, p_fall, p_rise}), .misc_ev(|q_full),
@@ -257,9 +269,12 @@ module tt_um_0xshyamravi_amber #(
 
   // ---------------- FIFO pool ----------------
   // 0-3 SerDes rx -> host pop 0-3; 4-7 host push 0-3 -> SerDes tx; 8-9 capture timers, 10-11 free for
-  // TIA and host -> host pop 4-7. The fabric (TIA) pushes / pops any FIFO as well: its push wins the entry.
+  // TIA and host -> host pop 4-7. The fabric (TIA) pushes / pops any FIFO as well.
+  // Every producer presents its entry until it is gone: stored, dropped because the FIFO is full (sets the
+  // drop flag; the host waits instead) or discarded by a transaction drop. A TIA entry goes first; the
+  // operator's or host's entry for the same FIFO waits behind it.
   wire [143:0] q_din_op = {24'd0, t_cap[1][11:0], t_cap[0][11:0], {4{h_push_data}},
-                           s_rx[3][11:0], s_rx[2][11:0], s_rx[1][11:0], s_rx[0][11:0]};
+                           s_hd[3], s_hd[2], s_hd[1], s_hd[0]};
   fifo_pool #(.NF(12), .MODE(0), .TXN(1), .TXNM(12'h00f), .PART(1), .SKID(1)) u_pool (.clk(clk), .rst_n(rst_n_s),
     .cfg_we(we[6] && !ca[4]), .cfg_addr(ca[4:0]), .cfg_wdata(cw), .push(q_push), .din(q_din), .push_ready(q_pr),
     .full(q_full), .pop(q_pop), .dout(q_dout), .empty(q_empty), .head_land(q_land), .wcommit(q_wc | {8'd0, f_txn[3:0]}),
@@ -268,7 +283,15 @@ module tt_um_0xshyamravi_amber #(
   // 0x8F4: transaction enable, bit f for FIFO f (0-3); written under halt while the FIFO is empty
   wire [3:0] txn_en;
   tia_store #(.W(4), .LATCH(L2)) u_ten (.clk(clk), .en(we[6] && ca[4:0] == 5'h14), .d(cw[3:0]), .q(txn_en));
-  assign q_push = {2'b00, t_ev[1][1], t_ev[0][1], h_push[3:0], s_rxv} | f_push;
+  wire [11:0] op_push = {2'b00, t_cpush[1:0], 4'd0, s_hv};
+  assign q_push  = op_push | {4'd0, h_push[3:0], 4'd0} | f_push;
+  assign q_gone  = q_pr | q_full | q_discard;                // the TIA's entry, when it has one
+  assign op_gone = ((q_pr | q_full) & ~f_push) | q_discard;
+  // drop flags (sticky, cleared by CTRL bit 3): an entry met a full FIFO or an occupied holding register
+  wire [11:0] q_lost = ((f_push | op_push) & q_full) | f_lost | {2'b00, t_clost[1:0], 4'd0, s_lost};
+  reg  [11:0] q_drop;
+  always @(posedge clk or negedge rst_n_s)
+    if (!rst_n_s) q_drop <= 12'd0; else q_drop <= (ovf_clr ? 12'd0 : q_drop) | q_lost;
   generate
     for (k = 0; k < 12; k = k + 1) begin : g_qd
       assign q_din[k*12 +: 12] = f_push[k] ? f_din[k*12 +: 12] : q_din_op[k*12 +: 12];
@@ -304,7 +327,7 @@ module tt_um_0xshyamravi_amber #(
     {12'd0, s_ev[3], s_ev[2], s_ev[1], s_ev[0], t_ev[5], t_ev[4], t_ev[3], t_ev[2], t_ev[1], t_ev[0],
      t_cap[1], t_cap[0]},                                                                  // 4
     {45'd0, c_ev, p_rb},                                                                   // 3
-    {28'd0, q_pr, q_full, q_empty},                                                        // 2
+    {16'd0, q_drop, q_pr, q_full, q_empty},                                                        // 2
     t_stat,                                                                                // 1
     {32'd0, c_status}};                                                                    // 0
 
@@ -313,5 +336,5 @@ module tt_um_0xshyamravi_amber #(
     .cfg_wdata(cw), .set(f_cmd[14:0]), .clr(f_cmd[29:15]), .val(xo[14:0]), .out(p_val));
   // OE: uio[7:4] from columns 15-18; uio[3:0] share them (codec tx_en / bidir mode 2)
   assign p_oe = {xo[18:15], xo[18:15]};
-  wire _unused = &{ena, irq, miso_oe, t_setctx, t_ctxv, t_act_a, t_act_b, f_cmd[30], pm_tag[0], pm_tag[1], pm_tag[2], 1'b0};
+  wire _unused = &{ena, irq, miso_oe, t_setctx, t_ctxv, t_cpush[5:2], t_clost[5:2], t_act_a, t_act_b, f_cmd[30], pm_tag[0], pm_tag[1], pm_tag[2], 1'b0};
 endmodule

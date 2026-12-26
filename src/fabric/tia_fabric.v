@@ -33,6 +33,9 @@ module tia_fabric #(
   input  [SLOTS*4-1:0]     t_push_tag,
   input  [SLOTS*16-1:0]    t_txn,
   output [15:0]            f_txn,
+  input  [NF-1:0]          push_gone, // the entry on f_push[f] is stored, dropped or discarded in this clock
+  output [SLOTS-1:0]       stall,     // the slot fires no rule: its push is on the way or still waits
+  output [NF-1:0]          push_lost, // a TIA entry is dropped: another slot's entry has the register
   output [NF-1:0]          f_push, f_pop,
   output [NF*12-1:0]       f_din,
   output [31:0]            cmd,
@@ -67,9 +70,51 @@ module tia_fabric #(
         if (t_push[s*32 + f]) din[f*12 +: 12] = {t_push_tag[s*4 +: 4], t_push_data[s*8 +: 8]};
     end
   end
+  // ---- push hold (REG = 1): the push register keeps an entry until push_gone. A slot that pushed waits:
+  // in the clock of its action (from t_push), the clock after it, and as long as its entry is held.
+  // A second entry for a held FIFO, or a higher slot's entry in the same clock, is dropped; its slot goes on.
+  wire [NF-1:0]    hold = REG ? f_push & ~push_gone : {NF{1'b0}};
+  wire [NF*12-1:0] din_h;
+  reg  [NF-1:0]    lost;
+  reg  [SLOTS-1:0] t_any, won, kept;       // slot pushes / wins its FIFO in this clock / gets the register
+  reg  [SLOTS*4-1:0] fsel;                 // FIFO of the slot's push
+  reg  [NF-1:0]    seen;
+  integer sp, fp;
+  always @* begin
+    lost = 0; seen = 0; t_any = 0; won = 0; kept = 0; fsel = 0;
+    for (sp = 0; sp < SLOTS; sp = sp + 1) begin
+      t_any[sp] = |t_push[sp*32 +: NF];
+      for (fp = 0; fp < NF; fp = fp + 1)
+        if (t_push[sp*32 + fp]) begin
+          fsel[sp*4 +: 4] = fsel[sp*4 +: 4] | fp[3:0];
+          if (!seen[fp]) begin won[sp] = 1'b1; if (!hold[fp]) kept[sp] = 1'b1; end
+          if (seen[fp] || hold[fp]) lost[fp] = 1'b1;
+        end
+      seen = seen | t_push[sp*32 +: NF];
+    end
+  end
+  assign push_lost = lost;
+  wire [15:0]      hold16 = {{(16 - NF){1'b0}}, hold};
+  genvar k;
+  generate
+    for (k = 0; k < NF; k = k + 1) begin : g_h
+      assign din_h[k*12 +: 12] = hold[k] ? f_din[k*12 +: 12] : din[k*12 +: 12];
+    end
+    for (k = 0; k < SLOTS; k = k + 1) begin : g_st
+      reg       w1, own;
+      reg [3:0] of;
+      always @(posedge clk or negedge rst_n)
+        if (!rst_n) begin w1 <= 1'b0; own <= 1'b0; of <= 4'd0; end
+        else begin
+          w1  <= REG && won[k];
+          own <= REG && (kept[k] || (own && hold16[of]));
+          if (kept[k]) of <= fsel[k*4 +: 4];
+        end
+      assign stall[k] = REG && (t_any[k] || w1 || own);
+    end
+  endgenerate
   // ---- event select (item 5)
   wire [NSEL-1:0] gsel;
-  genvar k;
   generate
     for (k = 0; k < NSEL; k = k + 1) begin : g_sel
       wire [4:0] sel;
@@ -94,7 +139,7 @@ module tia_fabric #(
   endgenerate
   assign ext[31:0] = {f_dout[36 +: 8], f_dout[24 +: 8], f_dout[12 +: 8], f_dout[0 +: 8]};
   localparam NO = 16 + 2 * NF + NF * 12 + 64 + 16 + 64 + 32;
-  wire [NO-1:0] w = {o_txn, o_pop[NF-1:0], o_push[NF-1:0], din, ev_w, fne_w, ftag_w, caps};
+  wire [NO-1:0] w = {o_txn, o_pop[NF-1:0], o_push[NF-1:0] | hold, din_h, ev_w, fne_w, ftag_w, caps};
   wire [NO-1:0] q;
   generate
     if (REG) begin : g_r

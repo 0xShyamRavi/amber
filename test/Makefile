@@ -23,6 +23,7 @@ PROJECT_SOURCES = tt_um_0xshyamravi_amber.v \
   operators/op_lmux.v \
   xbar/xbar.v \
   fifo_pool/fifo_pool.v \
+  fifo_pool/push_hold.v \
   host_spi/host_spi.v \
   fabric/tia_fabric.v \
   pins/amber_pins.v \

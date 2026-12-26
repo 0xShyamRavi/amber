@@ -27,6 +27,7 @@ t tb_xbar M=24 N=20 C=2 LATCH=2 OREG=1
 t tb_xbar C=2 CTXREG=1 LATCH=2 CTXMODE=1
 t tb_fifo_pool NF=12 MODE=0 TXN=1 PART=1 K=6 SKID=1 "TXNM=12'h00f"
 t tb_fifo_pool NF=8 MODE=0 TXN=1
+t tb_push_hold
 t tb_host_spi NP=8 SCK_NS=66.7
 t tb_host_spi NP=8 SCK_NS=1000.0
 t tb_gpio

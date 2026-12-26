@@ -18,6 +18,7 @@ module tia_top #(
 ) (
   input                     clk, rst_n, start,
   input  [SLOTS-1:0]        halt_req,
+  input  [SLOTS-1:0]        stall,        // from the fabric: the slot's push still waits
   output [SLOTS-1:0]        halt_ack,
   input                     cfg_we,
   input  [11:0]             cfg_addr,
@@ -58,7 +59,7 @@ module tia_top #(
   (* keep_hierarchy *)
   tia_engine #(.SLOTS(SLOTS), .WIN(WIN), .LAYOUT(48), .G(80), .CMP_MODE(4), .K(1),
                   .STORE(1), .CPRE(1), .GTM(16), .GE(64), .NPS(16), .NPSV(NPSV), .CFGL(CFGL), .ICG(ICG)) u_eng (
-    .clk(clk), .rst_n(rst_n), .start(start), .halt_req(halt_req), .halt_ack(halt_ack),
+    .clk(clk), .rst_n(rst_n), .start(start), .halt_req(halt_req), .stall(stall), .halt_ack(halt_ack),
     .cfg_we(cfg_we), .cfg_addr(cfg_addr), .cfg_wdata(cfg_wdata),
     .gsig({16'd0, ev_q}), .regs(regs), .flags(flags), .ftag(ftag), .fne(fne),
     .fire_valid(fire_valid), .win_idx(win_idx), .act_a(act_a), .act_b(act_b),
@@ -66,7 +67,7 @@ module tia_top #(
   end else begin : g_fl
   tia_engine #(.SLOTS(SLOTS), .WIN(WIN), .LAYOUT(48), .G(80), .CMP_MODE(4), .K(1),
                   .STORE(1), .CPRE(1), .GTM(16), .GE(64), .NPS(16), .NPSV(NPSV), .CFGL(CFGL), .ICG(ICG)) u_eng (
-    .clk(clk), .rst_n(rst_n), .start(start), .halt_req(halt_req), .halt_ack(halt_ack),
+    .clk(clk), .rst_n(rst_n), .start(start), .halt_req(halt_req), .stall(stall), .halt_ack(halt_ack),
     .cfg_we(cfg_we), .cfg_addr(cfg_addr), .cfg_wdata(cfg_wdata),
     .gsig({16'd0, ev_q}), .regs(regs), .flags(flags), .ftag(ftag), .fne(fne),
     .fire_valid(fire_valid), .win_idx(win_idx), .act_a(act_a), .act_b(act_b),

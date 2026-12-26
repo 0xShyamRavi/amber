@@ -8,9 +8,10 @@ module tb_tia_fabric;
   reg cwe = 0; reg [3:0] ca = 0; reg [4:0] cd = 0;
   wire [11:0] fpush, fpop; wire [143:0] fdin; wire [31:0] c;
   wire [63:0] ev, ftag, ext; wire [15:0] fne;
+  reg [11:0] gone = 12'hfff; wire [3:0] stall; wire [11:0] lost;
   reg [11:0] land = 0; reg st = 0; reg [63:0] txn = 0; wire [15:0] ftxn;
   always #5 clk = ~clk;
-  tia_fabric dut (.clk(clk), .rst_n(rst_n), .t_pop(pop), .t_push(push), .t_cmd(cmd), .t_push_data(pd), .t_push_tag(16'h9615), .t_txn(txn), .f_txn(ftxn),
+  tia_fabric dut (.clk(clk), .rst_n(rst_n), .t_pop(pop), .t_push(push), .t_cmd(cmd), .t_push_data(pd), .t_push_tag(16'h9615), .t_txn(txn), .f_txn(ftxn), .push_gone(gone), .stall(stall), .push_lost(lost),
     .f_push(fpush), .f_pop(fpop), .f_din(fdin), .cmd(c), .cfg_we(cwe), .cfg_addr(ca), .cfg_wdata(cd),
     .op_ev(oe), .gp_src(gs), .misc_ev(me), .f_empty(emp), .f_land(land), .ha_mode(12'h006), .start(st), .f_dout(dout), .caps(caps), .ev_in(ev), .ftag(ftag),
     .ext(ext), .fne(fne));
@@ -49,6 +50,18 @@ module tb_tia_fabric;
     @(negedge clk); chk(ev[38:35] == 4'b1001, "arrival is one clock");
     emp = 12'hffb; st = 1; @(negedge clk); st = 0; chk(ev[38:35] == 4'b0100, "start reports a waiting head");
     @(negedge clk); chk(ev[38:35] == 4'b0000, "once");
+    // push hold: slot 1 pushes FIFO 7, the pool does not take it for 3 clocks
+    gone = 0; push = 0; push[32 + 7] = 1; pd = 32'h0000_bb00;
+    #1 chk(stall == 4'b0010, "stall in the clock of the action");
+    @(negedge clk); push = 0; pd = 0;
+    chk(fpush == 12'h080 && stall == 4'b0010, "held, slot stalled");
+    push[96 + 7] = 1; pd = 32'hdd00_0000; #1 chk(lost == 12'h080, "second entry for a held FIFO is lost");
+    @(negedge clk); push = 0; pd = 0;
+    chk(fpush == 12'h080 && fdin[7*12 +: 8] == 8'hbb && stall == 4'b1010, "held entry stays");
+    @(negedge clk); chk(stall == 4'b0010, "the losing slot goes on");
+    gone = 12'h080; @(negedge clk); chk(fpush == 0 && stall == 0, "taken: released");
+    push[2] = 1; push[64 + 2] = 1; #1 chk(lost == 12'h004, "same clock: the higher slot loses");
+    @(negedge clk); push = 0; @(negedge clk); gone = 12'hfff; repeat (2) @(negedge clk); chk(stall == 0, "idle");
     if (err == 0) $display("PASS tb_tia_fabric"); else $display("FAIL %0d errors", err);
     $finish;
   end

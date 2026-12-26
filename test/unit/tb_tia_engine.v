@@ -56,7 +56,7 @@ module tb_tia_engine;
 
   tia_engine #(.SLOTS(SLOTS), .WIN(WIN), .LAYOUT(LAYOUT), .G(G), .CMP_MODE(CMP_MODE), .K(K),
                   .STORE(STORE), .CPRE(CPRE), .TAGM(TAGM), .GTM(GTM), .NPS(NPS), .GE(GE), .NPSV(NPSV), .CFGL(CFGL), .ICG(ICG)) dut (
-    .clk(clk), .rst_n(rst_n), .start(start), .halt_req(halt_req), .halt_ack(halt_ack),
+    .clk(clk), .rst_n(rst_n), .start(start), .halt_req(halt_req), .stall({SLOTS{1'b0}}), .halt_ack(halt_ack),
     .cfg_we(cfg_we), .cfg_addr(cfg_addr), .cfg_wdata(cfg_wdata), .gsig(gsig), .regs(regs),
     .flags(flags), .ftag(ftag), .fne(fne), .fire_valid(fire_valid), .win_idx(win_idx), .act_a(act_a), .act_b(act_b),
     .consume(consume), .cur_state(cur_state), .ready(ready), .busy(busy));
