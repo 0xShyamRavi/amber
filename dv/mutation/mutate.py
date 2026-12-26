@@ -184,6 +184,7 @@ SERDES_MUTANTS = [("sd_" + n, [(SD, o, w)], [X(t) for t in ts] + [X("lockstep_se
 
 # the rewritten timer and SerDes in the chip; they replace the first two of PUSH_MUTANTS, whose code is gone
 Y = lambda n: (S, "test_spi", n)
+Z = lambda n: (S, "test_i2c", n)
 REPLACED = ("ch_cap_overwrites", "gate_no_rx")
 CHIP_OPS_MUTANTS = [
     ("co_cap_overwrites", TM, "if (take && (last || !cpush)) capr", "if (take) capr", [C("v35_operators_and_tia")]),
@@ -202,6 +203,12 @@ CHIP_OPS_MUTANTS = [
     ("co_spi_pin_inv", "pins/gpio_bank.v", ".o_inv(inv[k])", ".o_inv(1'b0)", [Y("spi_modes_fast")]),
     ("co_spi_free_clock", TM, "tmode = c[40],", "tmode = 1'b0,", [Y("spi_queued_transfers")]),
     ("co_spi_abort", SD, "wire aborted  = (st != IDLE || more) && abort_ev;", "wire aborted  = 1'b0;", [Y("spi_abort_and_restart"), Y("spi_queued_transfers")]),
+    ("co_i2c_dwell", "operators/op_tfsm.v", "assign step = srcs[ds];", "assign step = 1'b1;", [Z("i2c_fast_plus")]),
+    ("co_i2c_fsm_state", "operators/op_tfsm.v", "wire [SW-1:0] ns = ent[SW-1:0];", "wire [SW-1:0] ns = ent[SW-1:0] & 5'd3;", [Z("i2c_fast_plus")]),
+    ("co_i2c_ring", "operators/op_glue.v", "{sout[NC-2:0], sout[NC-1]}", "{sout[NC-1], sout[NC-2:0]}", [Z("i2c_fast_plus")]),
+    ("co_i2c_nack_tag", SD, "{first, 1'b0, perr_n, ferr_n}", "{first, 1'b0, perr_n, ferr}", [Z("i2c_nack")]),
+    ("co_i2c_ninth_bit", SD, "wire [3:0] jmax = !long ? lm1[3:0]", "wire [3:0] jmax = !long ? (dir && lm1[3] ? 4'd7 : lm1[3:0])", [Z("i2c_fast_plus")]),
+    ("co_i2c_abort", SD, "(abort[1] & ctl_f)", "(1'b0 & ctl_f)", [Z("i2c_fast_plus"), Z("i2c_queued")]),
     ("co_words_6_7", TOP, "{20'd0, s_hd[1], 20'd0, s_hd[0]}", "{20'd0, s_hd[0], 20'd0, s_hd[1]}", [W("wiring_serdes_words")]),
     ("co_words_live", TOP, "20'd0, s_hd[0]}", "20'd0, g_s[0].u.sr}", [C("v35_operators_and_tia")]),
     ("co_tx_word_lane", TOP, "q_dout[(4 + k)*12 +: 12]", "q_dout[(4 + (k ^ 1))*12 +: 12]", [H("v99_start_gate")]),
