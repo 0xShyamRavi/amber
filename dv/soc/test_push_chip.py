@@ -19,14 +19,15 @@ class Ref:
         self.d, self.want, self.got = top.dut, {f: [] for f in range(12)}, {f: [] for f in range(12)}
         self.pend, self.flags, self.lost_held, self.lost_full, self.made, self.bad = {}, 0, 0, 0, 0, []; self.cap_held = 0
         self.top, self.read = top, 0; self.ops_10_11 = 0
-        self.last = {}; self.new, self.early = hasattr(self.d.g_s[0].u, "u_hold"), False       # rewritten timer and SerDes
+        self.last = {}; self.since, self.longest, self.n = {}, [0] * 12, 0; self.lost_tia = 0      # clocks an operator entry waits
+        self.new, self.early = hasattr(self.d.g_s[0].u, "u_hold"), False       # rewritten timer and SerDes
 
     async def run(self):
         d = self.d
         while True:
             await RisingEdge(self.top.clk)                 # values just before the edge
             pr, full, fp, em, pop, st = (u(x) for x in (d.q_pr, d.q_full, d.f_push, d.q_empty, d.q_pop, d.started))
-            fd = str(d.f_din.value) if fp else ""; new = 0
+            fd = str(d.f_din.value) if fp else ""; new = u(d.f_lost); self.lost_tia += new.bit_count()   # two rules clash: proven in formal/fabric_props.v
             if u(d.q_drop) != self.flags and len(self.bad) < 5: self.bad.append(f"drop flags {u(d.q_drop):03x}, expected {self.flags:03x}")
             self.ops_10_11 |= u(d.q_push) & ~fp & 0xC00
             if pop & ~em:
@@ -50,6 +51,7 @@ class Ref:
                     if rxv >> k & 1 and st: come[k] = [u(d.g_s[k].u.rx_word) & 0xFFF]
                 for k in range(2):
                     if u(d.g_t[k].u.g_full.capt) and st: come[8 + k] = [u(d.g_t[k].u.cnt) & 0xFFF]
+            self.n += 1
             for f in range(12):
                 if fp >> f & 1:
                     if pr >> f & 1: self.want[f].append(int(fd[143 - (12 * f + 11): 144 - 12 * f], 2))
@@ -58,11 +60,12 @@ class Ref:
                     if pr >> f & 1: self.want[f].append(self.pend[f].pop(0))
                     elif full >> f & 1: self.pend[f].pop(0); new |= 1 << f; self.lost_full += 1
                     if not self.pend[f]: del self.pend[f]
+                    if pr >> f & 1 or full >> f & 1: self.longest[f] = max(self.longest[f], self.n - self.since[f] - 1)
                 if f in come:
                     self.made += 1
                     if f in self.pend: new |= 1 << f; self.lost_held += 1; self.cap_held += f >= 8
                     else:
-                        self.pend[f] = come[f]
+                        self.pend[f] = come[f]; self.since[f] = self.n
                         if self.new and f < 4: self.last[f] = come[f][0]
             self.flags = (0 if u(d.ovf_clr) else self.flags) | new
             if not u(d.rst_n_s): self.pend, self.flags = {}, 0
@@ -117,6 +120,29 @@ async def v36_drop_flags_read_back(top):
     await h.ctrl(GUARD | PINS | RUN | CLR); await h.ctrl(GUARD | PINS | RUN); w = await rb()
     assert w >> 36 == 0, hex(w)
     await h.push(2, 0, list(range(67))); w = await rb(); assert w >> 36 & ~2 == 0 and w >> 12 & 0xFFF & ~2 == 1 << 6, hex(w)
+
+
+@cocotb.test()
+async def v35_operator_behind_rules(top):
+    """2, 3 and 4 slots push the FIFO of a receiving SerDes as fast as they can (architect file 24). `Ref` checks order, losses
+    and drop flags in every clock. Pool datasheet 1.7: the wait of the SerDes entry has no fixed bound."""
+    out = {}
+    for busy in (0, 1):                                      # 1: the other SerDes and the captures use the pool as well
+        for slots in (2, 3, 4):
+            h = Host(top, 15.0); d = h.d; cfg = {**BASE, **{0xA70 + 16 * k: 7 for k in range(4)}}
+            if not busy: cfg.update({0x8C8: 1 << 3, 0x8C9: 0, 0x8CA: 0, 0x8CB: 0, 0xA02: 0, 0xA12: 0})
+            await h.load("\n".join(f".slot {s} prio=1 start=A\n.state A\n  when TRUE -> push 0, #{s + 1}, tag=0" for s in range(slots)), cfg, start=False, backdoor=True, profile="spec")
+            ref = Ref(top); jobs = [cocotb.start_soon(ref.run()), cocotb.start_soon(ref.reader())]; ref.read = 0xFFF
+            async def toggle():
+                while True: await h.clocks(rng.r.randrange(1, 6)); h.pins ^= 1; h.drive()
+            rng.r = rng(f"v35s{slots}{busy}"); jobs.append(cocotb.start_soon(toggle()))
+            await h.ctrl(GUARD | PINS | RUN); await h.clocks(1500)
+            f0 = ref.want[0]; assert ref.got[0] == f0[:len(ref.got[0])] and len(f0) - len(ref.got[0]) < 70 and not ref.bad, (busy, slots, ref.bad)
+            out[busy, slots] = dict(stored=len(f0), lost_rules=ref.lost_tia, lost_serdes=ref.lost_held, full=ref.lost_full, wait=max(ref.longest[0], ref.n - ref.since[0] if 0 in ref.pend else 0), flag=ref.flags & 1)
+            if ref.lost_held or ref.lost_tia: assert ref.flags
+            for j in jobs: j.cancel()
+            d.q_pop.value = Release(); await h.clocks(1)
+    top._log.info("RESULT " + "; ".join(f"{'busy' if b else 'free'} pool, {s} slots: {v}" for (b, s), v in out.items()))
 
 
 @cocotb.test()
