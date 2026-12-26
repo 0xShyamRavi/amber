@@ -183,6 +183,7 @@ SERDES_MUTANTS = [("sd_" + n, [(SD, o, w)], [X(t) for t in ts] + [X("lockstep_se
 
 
 # the rewritten timer and SerDes in the chip; they replace the first two of PUSH_MUTANTS, whose code is gone
+Y = lambda n: (S, "test_spi", n)
 REPLACED = ("ch_cap_overwrites", "gate_no_rx")
 CHIP_OPS_MUTANTS = [
     ("co_cap_overwrites", TM, "if (take && (last || !cpush)) capr", "if (take) capr", [C("v35_operators_and_tia")]),
@@ -196,6 +197,11 @@ CHIP_OPS_MUTANTS = [
     ("co_events", SD, "assign ev   = {ev1, ev0};", "assign ev   = {ev0, ev1};", [W("wiring")]),
     ("co_cap_words", TOP, "t_ev[0],\n     t_cap[1], t_cap[0]}", "t_ev[0],\n     t_cap[0], t_cap[1]}", [W("wiring")]),
     ("co_ev_words", TOP, "s_ev[3], s_ev[2], s_ev[1], s_ev[0], t_ev[5]", "s_ev[2], s_ev[3], s_ev[1], s_ev[0], t_ev[5]", [W("wiring")]),
+    ("co_spi_mosi_late", SD, "if (dir) dout <= tx_bit;", "if (dir && !(nb == 5'd7)) dout <= tx_bit;", [Y("spi_modes_fast")]),
+    ("co_spi_em", SD, "(em[1] & ~sin[1] & ptick)", "(em[1] & sin[1] & ~ptick)", [Y("spi_modes_fast")]),
+    ("co_spi_pin_inv", "pins/gpio_bank.v", ".o_inv(inv[k])", ".o_inv(1'b0)", [Y("spi_modes_fast")]),
+    ("co_spi_free_clock", TM, "tmode = c[40],", "tmode = 1'b0,", [Y("spi_queued_transfers")]),
+    ("co_spi_abort", SD, "wire aborted  = (st != IDLE || more) && abort_ev;", "wire aborted  = 1'b0;", [Y("spi_abort_and_restart"), Y("spi_queued_transfers")]),
     ("co_words_6_7", TOP, "{20'd0, s_hd[1], 20'd0, s_hd[0]}", "{20'd0, s_hd[0], 20'd0, s_hd[1]}", [W("wiring_serdes_words")]),
     ("co_words_live", TOP, "20'd0, s_hd[0]}", "20'd0, g_s[0].u.sr}", [C("v35_operators_and_tia")]),
     ("co_tx_word_lane", TOP, "q_dout[(4 + k)*12 +: 12]", "q_dout[(4 + (k ^ 1))*12 +: 12]", [H("v99_start_gate")]),

@@ -22,7 +22,7 @@ Needs Icarus Verilog 12, Python 3.11 with `test/requirements.txt`, and the archi
 | `ops/` | operators at unit level: `test_timer.py` (V-50, V-104) and `test_serdes.py` (V-51 to V-54, V-100), run only on RTL with the new operators (`--rtl`). `checks_small.py`: checks for run counter, glue cells and linear unit (V-55, V-56, V-58), waiting for their RTL; `on_model.py` runs them on the architect's model, with planted bugs |
 | `tfp/test_push.py`, `soc/test_push_chip.py` | push hand-shake and transaction enable, V-21, V-30 to V-44, V-101 to V-103; runs only on RTL that has them |
 | `tfp/test_actions.py` | new TIA actions and head-arrival events, V-10 to V-13 and V-20 to V-24; runs only on RTL that has them |
-| `soc/` | the whole chip. `host.py`: SPI host and load sequence. `test_host.py`: V-70 to V-80. `test_pins.py`: V-79 to V-89, modes, codecs. `test_wiring.py`: every net between blocks against the datasheet tables |
+| `soc/` | the whole chip. `host.py`: SPI host and load sequence. `test_host.py`: V-70 to V-80. `test_pins.py`: V-79 to V-89, modes, codecs. `test_wiring.py`: every net between blocks against the datasheet tables. `test_spi.py`: the SPI controller program end to end, with a target written from the Motorola guide; needs the model's `programs/` |
 | `mutation/mutate.py` | mutants and trial fixes, on scratch copies |
 | `known_failures.txt` | tests that fail because an approved change is not built yet. Remove a line when its fix is merged |
 | `build/` | generated, not committed |
@@ -33,4 +33,4 @@ Needs Icarus Verilog 12, Python 3.11 with `test/requirements.txt`, and the archi
 - The `g1` profile of the reference model follows the G1 RTL register by register, so lockstep shows that model and
   RTL agree, not that both are right. The directed tests take their numbers from the datasheets.
 - Icarus only. No Verilator, assertions, formal, code coverage or gate level yet.
-- Operators are covered for wiring and config only, not for function.
+- Run counter, glue cells, linear unit, matcher and table FSM are covered in the RTL for wiring and config only, not for function.
