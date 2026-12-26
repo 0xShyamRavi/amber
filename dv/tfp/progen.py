@@ -3,7 +3,7 @@
 import os
 from amber2.tia import isa
 
-TIA2 = "TIA2" in os.environ.get("DV_FEATURES", "")          # R-ISA and R-HA are in the RTL
+TIA2, PUSH = ("TIA2" in os.environ.get("DV_FEATURES", "")), ("PUSH" in os.environ.get("DV_FEATURES", ""))          # R-ISA and R-HA are in the RTL
 
 
 class Prog:
@@ -105,7 +105,7 @@ class Stim:
         if r.random() < .01: self.caps = r.getrandbits(32)
         o["caps"] = self.caps
         for f in list(self.held):
-            if (ready >> f) & 1 or not 4 <= f <= 7: del self.held[f]
+            if (ready >> f) & 1 or not (PUSH or 4 <= f <= 7): del self.held[f]
         for f in range(12):
             if f not in self.held and r.random() < self.pp:
                 self.held[f] = r.choice([0, 1, 2, 3, r.randrange(16)]) << 8 | r.randrange(256)

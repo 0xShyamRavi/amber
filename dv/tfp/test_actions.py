@@ -26,7 +26,7 @@ class Act(Run):
     def probe(self):
         d = self.dut
         p, q, c = u(d.o_fpush), u(d.o_fpop), u(d.o_cmd)
-        self.ready, self.empty = u(d.o_push_ready), u(d.o_empty)
+        self.ready, self.empty = u(d.o_gone), u(d.o_empty)
         dout = str(d.o_dout.value)
         def head(f): return int(dout[143 - (12 * f + 11): 144 - 12 * f], 2)
         if p:

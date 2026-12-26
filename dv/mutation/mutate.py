@@ -46,22 +46,22 @@ MUTANTS = [
     ("eng_no_abort", E, "wire abort_r      = rleft != 0 && sc[rslot];", "wire abort_r      = 1'b0;", [LS, D("v4d_abort_and_chain")]),
     ("eng_prio_ignored", E, "if (pend[a] && prio[a*2 +: 2] > pmax)", "if (1'b0)", [LS, D("v4a_priority_order")]),
     ("eng_rr_stuck", E, "rr <= (gslot + 1) % SLOTS;", "rr <= 0;", [LS, D("v4b_round_robin")]),
-    ("eng_ack_early", E, "halt_req[sa] && !(rd_v && rd_slot == sa)", "halt_req[sa] && !(1'b0 && rd_slot == sa)", [LS, D("v8_halt")]),
+    ("eng_ack_early", E, "&& !(rd_v && rd_slot == sa)", "&& !(1'b0 && rd_slot == sa)", [LS, D("v8_halt")]),
     ("eng_consume_late", "tia/tia_top.v", ".consume(consume_c[63:0])", ".consume(consume[63:0])", [LS, D("v1_event_to_fire"), D("v5_event_with_consume")]),
-    ("ev_consume_beats_new", V, "else        ev_q <= ev_in | (ev_q & ~(consume | evclr) & lm);", "else        ev_q <= (ev_in | (ev_q & lm)) & ~((consume | evclr) & lm);", [LS, D("v5_event_with_consume")]),
-    ("ev_ovf_on_consume", V, "|(ev_in & ev_q & lm & ~consume & ~evclr)", "|(ev_in & ev_q & lm & ~evclr)", [LS, D("v5_event_with_consume")]),
-    ("ev_ovf_never", V, "|(ev_in & ev_q & lm & ~consume & ~evclr)", "1'b0", [D("v6_overflow")]),
+    ("ev_consume_beats_new", V, "else        ev_q <= in | (ev_q & ~(consume | evclr) & lm);", "else        ev_q <= (in | (ev_q & lm)) & ~((consume | evclr) & lm);", [LS, D("v5_event_with_consume")]),
+    ("ev_ovf_on_consume", V, "|(in & ev_q & lm & ~consume & ~evclr)", "|(in & ev_q & lm & ~evclr)", [LS, D("v5_event_with_consume")]),
+    ("ev_ovf_never", V, "|(in & ev_q & lm & ~consume & ~evclr)", "1'b0", [D("v6_overflow")]),
     ("alu_shr_wide", "tia/tia_alu.v", "4'd8: y = a >> b[SH-1:0];", "4'd8: y = a >> b;", [LS]),
     ("cmp_ge_gt", "tia/tia_regcmp.v", "default: r = (a >= b);", "default: r = (a > b);", [D("compare_unit")]),
     ("fab_upper_slot_wins", B, "for (s = SLOTS - 1; s >= 0; s = s - 1) begin", "for (s = 0; s < SLOTS; s = s + 1) begin", [D("push_same_fifo")]),
     ("pool_full_late", F, "assign full[f]  = used == size;", "assign full[f]  = used == size + 1;", [D("v9a_pool_random"), D("v9b_pop_rate_and_capacity")]),
-    ("pool_commit_beats_drop", F, "if (wcommit[f] && !wdrop[f]) wcr <= wr;", "if (wcommit[f]) wcr <= wr;", [D("v9c_txn_controls")]),
+    ("pool_commit_beats_drop", F, "wire       want = T && (wcommit[f] || cwait) && !wdrop[f];", "wire       want = T && (wcommit[f] || cwait);", [D("v9c_txn_controls")]),
     ("pool_rewind_prefetch", F, "({1'b0, cnt} + infl) < SKID && !flush;", "({1'b0, cnt} + infl) < SKID;", [LS, D("v9a_pool_random"), D("v9c_txn_controls")]),
     ("pool_rewind_keeps_head", F, "if (flush) cnt <= 0;", "if (1'b0) cnt <= 0;", [D("v9c_txn_controls"), D("v9a_pool_random")]),
-    ("pool_release_none", F, "if (rrelease[f] && !flush) rcr <= rp;", "", [D("v9b_pop_rate_and_capacity")]),
+    ("pool_release_none", F, "else if (rrelease[f] && !flush) rcr <= rp;", "", [D("v9b_pop_rate_and_capacity")]),
     ("spi_len_ignored", SPI, "lm1 <= rx[2:0]; wb <= 0;", "lm1 <= rx[2:0] | 1; wb <= 0;", [H("v70_write_lengths")]),
     ("spi_no_restart", SPI, "if (start) begin bcnt <= 0;", "if (start) begin", [H("v71_abort")]),
-    ("spi_ovf_clears_never", SPI, "& ~rx; ovf <= 0; end", "& ~rx; end", [H("v74_push")]),
+    ("spi_ovf_clears_never", SPI, "(irq_src & ~src_q); ovf <= 0; end", "(irq_src & ~src_q); end", [H("v74_push")]),
     ("spi_pend_no_edge", SPI, "pend  <= pend | (irq_src & ~src_q);", "pend  <= pend | irq_src;", [H("v78_interrupts")]),
     ("cfg_region_wide", "config/amber_cfg.v", "4'd0, 4'd0, 4'd0, 4'd3, 4'd5", "4'd4, 4'd0, 4'd0, 4'd3, 4'd5", [H("v72_map_mapped_first")]),
     ("ctl_quiesced_any", CT, "((halt_ack & hreq) == hreq)", "1'b1", [H("v77_quiesced")]),
@@ -92,25 +92,41 @@ TIA2_MUTANTS = [
     ("isa_heads_0_3", ACT, "hv[hsel*12 +: 12]", "hv[hsel[1:0]*12 +: 12]", [A("v11_four_pops_together")]),
 ]
 
-FX11 = ("R-FIX-11", [("pins/pair_codec.v", "reg rxd, se0, se0_p, rd_p;", "reg rxd, se0, se0_p, rd_p, s1_p;"),
-               ("pins/pair_codec.v", "(mode == 1) ? s1 :", "(mode == 1) ? (s1 & ~s1_p) :"),
-               ("pins/pair_codec.v", "  assign p_val = v; assign p_oe = oe;", "  always @(posedge clk or negedge rst_n) if (!rst_n) s1_p <= 0; else s1_p <= s1;\n  assign p_val = v; assign p_oe = oe;")], [P("v94_se1_event")])
-FX12 = ("R-FIX-12", [(SPI, "pend <= (pend | (irq_src & ~src_q)) & ~rx;", "pend <= (pend & ~rx) | (irq_src & ~src_q);")], [H("v95_interrupt_set_wins")])
-FX13 = ("R-FIX-13", [("tia/tia_top.v", ".evclr({32'd0, evclr})", ".evclr({32'd0, evclr} | {64{start}})"),
-               ("tia/tia_top.v", ".ovf_clr(ovf_clr), .cfg_we(cfg_we && cfg_addr == 12'h500)", ".ovf_clr(ovf_clr | start), .cfg_we(cfg_we && cfg_addr == 12'h500)")],
-        [D("v96_start_clears_events"), D("v96_all_positions"), D("v97_resume_keeps_events"), H("v98_start_with_active_inputs"), H("v88_load_sequence")])
-G14 = (TOP, "  wire tick;\n", "  reg gate; always @(posedge clk or negedge rst_n_s) if (!rst_n_s) gate <= 0; else if (t_start) gate <= 1;\n  wire tick;\n")
-G14P = (TOP, "t_ev[1][1], t_ev[0][1], h_push[3:0], s_rxv}", "t_ev[1][1] & gate, t_ev[0][1] & gate, h_push[3:0], s_rxv & {4{gate}}}")
-G14T = (TOP, ".tx_valid(!q_empty[4 + k])", ".tx_valid(!q_empty[4 + k] & gate)")
-FX14 = ("R-FIX-14", [G14, G14P, G14T], [H("v99_start_gate")])
-NEXT = [FX11, FX12, FX13, FX14]            # approved, not yet in design's branches
+NEXT = []            # trial versions of approved changes that are not in design's branches yet: (name, [edits], [tests])
 
-
-# wrong versions of R-FIX-14, each must fail V-99
-GATE_MUTANTS = [
-    ("gate_no_tx", [G14, G14P], [H("v99_start_gate")]),
-    ("gate_no_capture", [G14, G14T, (TOP, "h_push[3:0], s_rxv}", "h_push[3:0], s_rxv & {4{gate}}}")], [H("v99_start_gate")]),
-    ("gate_on_run_bit", [(G14[0], G14[1], "  wire gate = u_ctrl.ctrl[0];\n  wire tick;\n"), G14P, G14T], [H("v99_start_gate")]),
+# bugs in R-PUSH, R-TXN, R-FIX-11 to 14, R-OP (RTL with feature PUSH)
+Q = lambda n: (T, "test_push", n)
+C = lambda n: (S, "test_push_chip", n)
+HOLD, TM = "fifo_pool/push_hold.v", "operators/op_timer.v"
+PUSH_MUTANTS = [
+    ("f11_se1_level", "pins/pair_codec.v", "s1 & ~se1_p", "s1", [P("v94_se1_event")]),
+    ("f12_clear_wins", SPI, "(pend & ~rx) | (irq_src & ~src_q); ovf", "(pend | (irq_src & ~src_q)) & ~rx; ovf", [H("v95_interrupt_set_wins")]),
+    ("ps_no_hold", B, "wire [NF-1:0]    hold = REG ? f_push & ~push_gone : {NF{1'b0}};", "wire [NF-1:0]    hold = {NF{1'b0}};", [Q("v32_back_to_back"), LS]),
+    ("ps_no_stall_own", B, "(t_any[k] || w1 || own)", "(t_any[k] || w1)", [Q("v32_back_to_back"), LS]),
+    ("ps_stall_long", B, "own <= REG && (kept[k] || (own && hold16[of]));", "own <= REG && (kept[k] || w1 || (own && hold16[of]));", [Q("v32_back_to_back"), LS]),
+    ("ps_stall_all", B, "assign stall[k] = REG && (t_any[k] || w1 || own);", "assign stall[k] = REG && ((|t_any) || w1 || own);", [Q("v32_back_to_back"), LS]),
+    ("ps_clash_overwrites", B, "hold[k] ? f_din[k*12 +: 12] : din[k*12 +: 12]", "(hold[k] && !(|t_any)) ? f_din[k*12 +: 12] : din[k*12 +: 12]", [Q("v35_two_slots"), LS]),
+    ("ps_clash_no_flag", B, "if (seen[fp] || hold[fp]) lost[fp] = 1'b1;", "if (hold[fp]) lost[fp] = 1'b1;", [Q("v35_two_slots"), LS]),
+    ("ps_halt_ack_early", E, "halt_req[sa] && !stall[sa] &&", "halt_req[sa] &&", [Q("v37_halt"), C("v103_chip_halt")]),
+    ("ps_commit_no_wait", F, "if (!T || (want && !push[f])) wcr <= wr;", "if (!T || want) wcr <= wr;", [LS]),        # early, but the entry is still included
+    ("ps_commit_forgets", F, "cwait <= want && push[f];", "cwait <= 1'b0;", [Q("v34_commit_host_0"), Q("v34_commit_tia_3"), LS]),
+    ("ps_drop_keeps_wait", F, "wire       want = T && (wcommit[f] || cwait) && !wdrop[f];", "wire       want = T && ((wcommit[f] && !wdrop[f]) || cwait);", [Q("v34_drop_cancels_commit_0"), LS]),
+    ("ps_drop_keeps_held", F, "assign discard[f] = T && wdrop[f];", "assign discard[f] = T && wdrop[f] && !push[f];", [Q("v34_drop_host_0"), Q("v34_drop_tia_3"), LS]),
+    ("tx_enable_shared", F, "wire          T = HAS_T && txn_en[f];", "wire          T = HAS_T && |txn_en[3:0];", [Q("v40_txn_enable")]),
+    ("tx_off_strobes", F, "assign rewound[f] = flush;", "assign rewound[f] = rrewind[f];", [Q("v40_txn_enable"), LS]),
+    ("tx_off_release", F, "if (!T) rcr <= rd; else if (rrelease[f] && !flush) rcr <= rp;", "if (rrelease[f] && !flush) rcr <= rp;", [Q("v41_switch_enable")]),
+    ("ch_op_sees_tia", TOP, "assign op_gone = ((q_pr | q_full) & ~f_push) | q_discard;", "assign op_gone = q_pr | q_full | q_discard;", [C("v35_operators_and_tia")]),
+    ("ch_flag_full", TOP, "((f_push | op_push) & q_full)", "(f_push & q_full)", [C("v35_operators_and_tia"), C("v36_drop_flags_read_back")]),
+    ("ch_flag_clear", TOP, "(ovf_clr ? 12'd0 : q_drop) | q_lost", "q_drop | q_lost", [C("v36_drop_flags_read_back")]),
+    ("ch_flag_host", TOP, "((f_push | op_push) & q_full)", "((f_push | op_push | {4'd0, h_push[3:0], 4'd0}) & q_full)", [C("v36_drop_flags_read_back")]),
+    ("ch_hold_overwrites", HOLD, "if (in_v && !lost) q <= d;", "if (in_v) q <= d;", [C("v35_operators_and_tia")]),
+    ("ch_cap_overwrites", TM, "if (CAP && !cap_lost) capr <= cnt;", "if (CAP) capr <= cnt;", [C("v35_operators_and_tia")]),
+    ("ch_matcher_pushes", TOP, "wire [11:0] op_push = {2'b00,", "wire [11:0] op_push = {pm_ev[1:0],", [C("v43_matchers_do_not_push")]),
+    ("ch_ring_open", "operators/op_glue.v", "{sout[NC-2:0], sout[NC-1]}", "{sout[NC-2:0], 1'b0}", [C("v44_glue_ring")]),
+    ("gate_no_tx", TOP, ".tx_valid(!q_empty[4 + k] && started)", ".tx_valid(!q_empty[4 + k])", [H("v99_start_gate")]),
+    ("gate_no_rx", TOP, ".in_v(s_rxv[k] && started)", ".in_v(s_rxv[k])", [H("v99_start_gate")]),
+    ("gate_no_capture", TOP, ".cap_en(started)", ".cap_en(1'b1)", [H("v99_start_gate")]),
+    ("gate_on_run_bit", TOP, "started <= 1'b0; else if (t_start) started <= 1'b1;", "started <= 1'b0; else started <= u_ctrl.ctrl[0];", [H("v99_start_gate")]),
 ]
 
 
@@ -128,9 +144,8 @@ def main():
     p = argparse.ArgumentParser(); p.add_argument("filter", nargs="*")
     p.add_argument("--rtl", default=str(runner.ROOT)); p.add_argument("--jobs", type=int, default=max(1, (os.cpu_count() or 2) - 2)); a = p.parse_args()
     pick = lambda n: not a.filter or any(x in n for x in a.filter)
-    work = [("mutant", n, [(f, o, w)], t) for n, f, o, w, t in MUTANTS + FIX_MUTANTS + (TIA2_MUTANTS if "TIA2" in runner.features(a.rtl) else []) if pick(n)]
+    work = [("mutant", n, [(f, o, w)], t) for n, f, o, w, t in MUTANTS + FIX_MUTANTS + (TIA2_MUTANTS if "TIA2" in runner.features(a.rtl) else []) + (PUSH_MUTANTS if "PUSH" in runner.features(a.rtl) else []) if pick(n)]
     work += [("fix", n, e, t) for n, e, t in NEXT if pick(n) and t]
-    work += [("mutant", n, e, t) for n, e, t in GATE_MUTANTS if pick(n)]
     dirs = {n: copy(n, e, a.rtl) for _, n, e, _ in work}
     jobs = [(k, n, t) for k, n, _, tests in work for t in tests]
     # build once per copy and top, before the parallel runs share it

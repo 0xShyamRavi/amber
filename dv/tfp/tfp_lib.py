@@ -5,7 +5,7 @@ from amber2.system import TiaSystem
 
 HALF = 8333
 INPUTS = ("start ovf_clr halt_req cfg_we cfg_addr cfg_wdata op_ev gp_src caps x_push x_din x_pop "
-          "x_wc x_wd x_rr x_rw rf_init rf_val").split()
+          "x_wc x_wd x_rr x_rw rf_init rf_val txn_off").split()
 PULSES = "start ovf_clr op_ev gp_src x_push x_pop x_wc x_wd x_rr x_rw".split()
 
 

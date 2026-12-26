@@ -23,7 +23,7 @@ def sources(rtl=ROOT):
 def features(rtl=ROOT):
     """What this RTL contains, read from its ports. The benches adapt to it (G1 or later branches)."""
     t = (Path(rtl) / "src/tia/tia_top.v").read_text()
-    return ["TIA2"] if re.search(r"input .*\bheads\b", t) else []
+    return [f for f, port in (("TIA2", "heads"), ("PUSH", "stall")) if re.search(rf"input .*\b{port}\b", t)]
 
 
 def build(top, extra, rtl=ROOT, vcd=None):
@@ -40,7 +40,7 @@ def build(top, extra, rtl=ROOT, vcd=None):
             cmd += [f'-DDUMP="{vcd}"']
         ts = d / "timescale.v"
         ts.write_text("`timescale 1ns/1ps\n")
-        r = subprocess.run(cmd + [str(ts)] + files, capture_output=True, text=True)
+        r = subprocess.run(cmd + [str(ts)] + files, capture_output=True, text=True, env=dict(os.environ, TMPDIR=str(d), TMP=str(d)))      # /tmp may be full
         if r.returncode:
             raise RuntimeError("build failed:\n" + r.stderr[-4000:])
         os.replace(str(vvp) + ".tmp", vvp)

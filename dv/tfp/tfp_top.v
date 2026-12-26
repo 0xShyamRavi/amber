@@ -16,10 +16,13 @@ module tfp_top (
   input  [11:0]  x_wc, x_wd, x_rr, x_rw,
   input          rf_init,          // pulse: load what has no reset: registers from rf_val, FIFO heads with 0
   input  [255:0] rf_val,
+  input  [3:0]   txn_off,          // transaction enable, inverted: 0 = on, as in G1
   // comb, this clock
   output [3:0]   o_fire,           // a rule fires in this clock (evaluation)
   output [7:0]   o_idx,
   output [11:0]  o_push_ready,
+  output [11:0]  o_gone,           // the producer's entry on x_push is stored, dropped or discarded
+  output reg [11:0] o_drop,        // drop flags
   output [31:0]  o_cmd,
   // registered state
   output [3:0]   o_ack,
@@ -52,13 +55,29 @@ module tfp_top (
 `else
   wire [15:0]  f_txn = 16'd0;
 `endif
+`ifdef PUSH                                   // RTL with R-PUSH and R-TXN; the glue logic below is that of the chip top
+  wire [3:0]   t_stall;
+  wire [11:0]  f_lost, q_discard, q_rewound;
+  wire [11:0]  q_gone = o_push_ready | o_full | q_discard;
+  assign o_gone = ((o_push_ready | (o_full & 12'hf0f)) & ~o_fpush) | q_discard;       // 4-7: the host waits
+  wire [11:0]  q_lost = ((o_fpush | (x_push & 12'hf0f)) & o_full) | f_lost;
+  always @(posedge clk or negedge rst_n) if (!rst_n) o_drop <= 0; else o_drop <= (ovf_clr ? 12'd0 : o_drop) | q_lost;
+`else
+  assign o_gone = o_push_ready;
+  always @* o_drop = 0;
+`endif
   wire [11:0]  q_rewind = x_rw | {8'd0, f_txn[15:12]};
 
   tia_top #(.SLOTS(4), .WIN(4), .CFGL(2), .NPSV(32'h08081010), .ICG(1)) u_t (.clk(clk), .rst_n(rst_n),
     .start(start), .halt_req(halt_req), .halt_ack(o_ack), .cfg_we(cfg_we), .cfg_addr({1'b0, cfg_addr}),
     .cfg_wdata(cfg_wdata), .ev_in(f_ev_in), .ftag(f_ftag), .fne(f_fne), .ext(f_ext), .ovf_clr(ovf_clr),
 `ifdef TIA2
-    .heads(o_dout), .rewind(q_rewind[3:0]), .ha_mode(ha_mode), .push_tag(t_ptag), .txn(t_txn),
+`ifdef PUSH
+    .stall(t_stall), .rewind(q_rewound[3:0]),
+`else
+    .rewind(q_rewind[3:0]),
+`endif
+    .heads(o_dout), .ha_mode(ha_mode), .push_tag(t_ptag), .txn(t_txn),
 `endif
     .act_a(t_act_a), .act_b(t_act_b), .fire_valid(t_fire), .cur_state(o_state), .ready(t_ready),
     .busy(t_busy), .push_data(t_pd), .pop(t_pop), .push(t_push), .cmd(t_cmd), .setctx(t_setctx),
@@ -68,6 +87,9 @@ module tfp_top (
     .clk(clk), .rst_n(rst_n), .t_pop(t_pop), .t_push(t_push), .t_cmd(t_cmd), .t_push_data(t_pd),
 `ifdef TIA2
     .t_push_tag(t_ptag), .t_txn(t_txn), .f_txn(f_txn), .f_land(q_land), .ha_mode(ha_mode), .start(start),
+`endif
+`ifdef PUSH
+    .push_gone(q_gone), .stall(t_stall), .push_lost(f_lost),
 `endif
     .f_push(o_fpush), .f_pop(o_fpop), .f_din(o_fdin), .cmd(o_cmd),
     .cfg_we(cfg_we && cfg_addr[10:4] == 7'h58), .cfg_addr(cfg_addr[3:0]), .cfg_wdata(cfg_wdata[4:0]),
@@ -79,6 +101,9 @@ module tfp_top (
     .full(o_full), .pop(q_pop), .dout(o_dout), .empty(o_empty), .wcommit(x_wc | {8'd0, f_txn[3:0]}),
 `ifdef TIA2
     .head_land(q_land),
+`endif
+`ifdef PUSH
+    .txn_en({8'd0, ~txn_off}), .discard(q_discard), .rewound(q_rewound),
 `endif
     .wdrop(x_wd | {8'd0, f_txn[7:4]}), .rrelease(x_rr | {8'd0, f_txn[11:8]}), .rrewind(q_rewind));
   assign q_push = x_push | o_fpush;

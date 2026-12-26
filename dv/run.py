@@ -22,7 +22,7 @@ SOC = ("soc_top", ["soc/soc_top.v"])
 LONG = {"v72_map_mapped_first", "v72_map_reverse", "v80_state_after_load_soft_reset", "xbar_select_sweep", "v22_waiting_entry", "v23_rewind_fifo_0_1", "v23_rewind_fifo_2_3"}
 
 
-NEEDS = {"test_actions": "TIA2"}        # benches for features that not every RTL has
+NEEDS = {"test_actions": "TIA2", "test_push": "PUSH", "test_push_chip": "PUSH"}        # benches for features that not every RTL has
 
 
 def names(path):
