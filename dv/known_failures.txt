@@ -1,3 +1,5 @@
 # Tests that check the datasheet and fail on the RTL of this branch, because an approved change is not built yet.
 # Test name, then the reason. run.py shows them as "known"; "FIXED" means: remove the line. --spec ignores this list.
 # The list for G1 is on branch dv/g1-bench.
+test_i2c.i2c_any_moment_fast Q17: the step of the I2C program is one clock too short when the target releases SCL between our clock edges
+test_i2c.i2c_any_moment_fast_plus Q17: same, SCL period only
