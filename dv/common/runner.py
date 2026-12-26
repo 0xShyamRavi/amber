@@ -23,7 +23,9 @@ def sources(rtl=ROOT):
 def features(rtl=ROOT):
     """What this RTL contains, read from its ports. The benches adapt to it (G1 or later branches)."""
     t = (Path(rtl) / "src/tia/tia_top.v").read_text()
-    return [f for f, port in (("TIA2", "heads"), ("PUSH", "stall")) if re.search(rf"input .*\b{port}\b", t)]
+    f = [f for f, port in (("TIA2", "heads"), ("PUSH", "stall")) if re.search(rf"input .*\b{port}\b", t)]
+    if "cap_entry" in (Path(rtl) / "src/operators/op_timer.v").read_text(): f.append("TIMER")
+    return f
 
 
 def build(top, extra, rtl=ROOT, vcd=None):
@@ -58,7 +60,7 @@ def run(top, module, extra=(), rtl=ROOT, test=None, env=None, vcd=None, timeout=
               "COCOTB_RESULTS_FILE": str(work / "results.xml"), "PYTHONDONTWRITEBYTECODE": "1",
               "PYGPI_PYTHON_BIN": sys.executable,
               "GPI_USERS": f"{find_libpython.find_libpython()};{cfg.pygpi_entry_point()}",
-              "PYTHONPATH": os.pathsep.join([str(DV / "common"), str(DV / "tfp"), str(DV / "soc"), MODEL])})
+              "PYTHONPATH": os.pathsep.join([str(DV / "common"), str(DV / "tfp"), str(DV / "soc"), str(DV / "ops"), MODEL])})
     if test:
         e["COCOTB_TEST_FILTER"] = f"{test}$"
     e.update({k: str(v) for k, v in (env or {}).items()})
