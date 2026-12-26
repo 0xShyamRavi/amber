@@ -19,7 +19,7 @@ class Ref:
         self.d, self.want, self.got = top.dut, {f: [] for f in range(12)}, {f: [] for f in range(12)}
         self.pend, self.flags, self.lost_held, self.lost_full, self.made, self.bad = {}, 0, 0, 0, 0, []; self.cap_held = 0
         self.top, self.read = top, 0; self.ops_10_11 = 0
-        self.new, self.early = hasattr(self.d.g_s[0].u, "u_hold"), False       # rewritten timer and SerDes
+        self.last = {}; self.new, self.early = hasattr(self.d.g_s[0].u, "u_hold"), False       # rewritten timer and SerDes
 
     async def run(self):
         d = self.d
@@ -34,6 +34,9 @@ class Ref:
                 for f in range(12):
                     if pop >> f & 1 and not em >> f & 1: self.got[f].append(int(do[143 - (12 * f + 11): 144 - 12 * f], 2))
             come = {}
+            for k, x in self.last.items():                 # read-back 0x926, 0x927: the last received entry; a lost one changes nothing
+                w = d.rd_words.value[64 * 6 + 32 * k + 31:64 * 6 + 32 * k]
+                if str(w) != f"{x:032b}" and len(self.bad) < 5: self.bad.append(f"read-back of S{k}: {w}, expected {x:03x}")
             if self.new:
                 for k in range(4):
                     s = d.g_s[k].u.u_hold
@@ -58,7 +61,9 @@ class Ref:
                 if f in come:
                     self.made += 1
                     if f in self.pend: new |= 1 << f; self.lost_held += 1; self.cap_held += f >= 8
-                    else: self.pend[f] = come[f]
+                    else:
+                        self.pend[f] = come[f]
+                        if self.new and f < 4: self.last[f] = come[f][0]
             self.flags = (0 if u(d.ovf_clr) else self.flags) | new
             if not u(d.rst_n_s): self.pend, self.flags = {}, 0
 

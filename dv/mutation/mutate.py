@@ -196,6 +196,8 @@ CHIP_OPS_MUTANTS = [
     ("co_events", SD, "assign ev   = {ev1, ev0};", "assign ev   = {ev0, ev1};", [W("wiring")]),
     ("co_cap_words", TOP, "t_ev[0],\n     t_cap[1], t_cap[0]}", "t_ev[0],\n     t_cap[0], t_cap[1]}", [W("wiring")]),
     ("co_ev_words", TOP, "s_ev[3], s_ev[2], s_ev[1], s_ev[0], t_ev[5]", "s_ev[2], s_ev[3], s_ev[1], s_ev[0], t_ev[5]", [W("wiring")]),
+    ("co_words_6_7", TOP, "{20'd0, s_hd[1], 20'd0, s_hd[0]}", "{20'd0, s_hd[0], 20'd0, s_hd[1]}", [W("wiring_serdes_words")]),
+    ("co_words_live", TOP, "20'd0, s_hd[0]}", "20'd0, g_s[0].u.sr}", [C("v35_operators_and_tia")]),
     ("co_tx_word_lane", TOP, "q_dout[(4 + k)*12 +: 12]", "q_dout[(4 + (k ^ 1))*12 +: 12]", [H("v99_start_gate")]),
 ]
 

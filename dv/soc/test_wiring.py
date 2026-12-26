@@ -143,10 +143,14 @@ async def wiring(top):
 
 @cocotb.test()
 async def wiring_serdes_words(top):
-    """Read-back words 6 and 7 (0x926, 0x927): the SerDes shift registers, the rest reads 0 (host datasheet 5)."""
+    """Read-back words 6 and 7 (0x926, 0x927): the last received entry of each SerDes, the rest reads 0 (host datasheet 5, v0.6).
+    G1 shows the shift registers. test_push_chip.v35 checks the value with traffic."""
     h, d, r = await frozen(top)
     for it in range(50):
-        v = scramble(d, r); await Timer(1, "ns")
+        v = scramble(d, r)
+        for k in range(4):
+            if hasattr(d.g_s[k].u, "u_hold"): x = r.getrandbits(12); d.g_s[k].u.u_hold.q.value = x; v[f"S{k}sr"] = x
+        await Timer(1, "ns")
         for i in (6, 7):
             want = v[f"S{2 * i - 12}sr"] | v[f"S{2 * i - 11}sr"] << 32; got = str(rd_word(d, i))
             assert got == f"{want:064b}", f"word {i}: {got}, expected {want:064b}"
