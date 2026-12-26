@@ -134,6 +134,15 @@ module tfp_top (
       end
     end
   endgenerate
+`ifdef PUSH
+  // what formal/fabric_props.v assumes about the engine: one FIFO per push, and no push from a slot that waits
+  genvar am;
+  generate for (am = 0; am < 4; am = am + 1) begin : g_am
+    wire [11:0] p = u_fab.t_push[am*32 +: 12];
+    always @(posedge clk) if (rst_n && ((p & (p - 1'b1)) != 0 || (|p && (u_fab.g_st[am].w1 || u_fab.g_st[am].own))))
+      $display("ASSUMPTION BROKEN: slot %0d pushes %b at %0t", am, p, $time);
+  end endgenerate
+`endif
 `ifdef DUMP
   initial begin $dumpfile(`DUMP); $dumpvars(0, tfp_top); end
 `endif

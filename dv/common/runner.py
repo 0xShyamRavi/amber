@@ -79,6 +79,6 @@ def run(top, module, extra=(), rtl=ROOT, test=None, env=None, vcd=None, timeout=
             if tc.find("skipped") is None:
                 bad = tc.find("failure") is not None or tc.find("error") is not None
                 res.append((tc.get("name"), not bad))
-    if not res:
+    if not res or "ASSUMPTION BROKEN" in log:                 # printed by the monitors for the formal assumptions
         res = [(test or module, False)]
     return res, log, work
