@@ -109,6 +109,7 @@ module tt_um_0xshyamravi_amber #(
   wire [3:0]  s_rxv, s_txt, s_hv, s_lost;      // hv / hd: received entries waiting for the pool
   wire [11:0] s_hd [0:3];
   wire [5:0]  t_cpush, t_clost;
+  wire [11:0] t_cent [0:5];
   wire [1:0]  r_so [0:3];
   wire [1:0]  r_ev [0:3];
   wire [1:0]  r_si [0:3];
@@ -134,9 +135,9 @@ module tt_um_0xshyamravi_amber #(
   genvar k;
   generate
     for (k = 0; k < 6; k = k + 1) begin : g_t
-      op_timer #(.W(16), .CAP(k < 2), .FULL(1), .LATCH(L2)) u (.clk(clk), .rst_n(rst_n_s), .cfg_we(we[11 + k]),
+      op_timer #(.CAP(k < 2), .LATCH(L2)) u (.clk(clk), .rst_n(rst_n_s), .cfg_we(we[11 + k]),
         .cfg_addr(ca[3:0]), .cfg_wdata(cw), .tick(tick), .sin(t_si[k]), .sout(t_so[k]), .ev(t_ev[k]), .cap(t_cap[k]),
-        .cap_en(started), .cap_gone(k < 2 && op_gone[8 + (k & 1)]), .cap_push(t_cpush[k]), .cap_lost(t_clost[k]));
+        .cap_en(started), .cap_gone(k < 2 && op_gone[8 + (k & 1)]), .cap_push(t_cpush[k]), .cap_entry(t_cent[k]), .cap_lost(t_clost[k]));
     end
     for (k = 0; k < 4; k = k + 1) begin : g_s
       op_serdes #(.WMAX(32), .FULL(1), .LATCH(L2)) u (.clk(clk), .rst_n(rst_n_s), .cfg_we(we[18 + k]),
@@ -273,7 +274,7 @@ module tt_um_0xshyamravi_amber #(
   // Every producer presents its entry until it is gone: stored, dropped because the FIFO is full (sets the
   // drop flag; the host waits instead) or discarded by a transaction drop. A TIA entry goes first; the
   // operator's or host's entry for the same FIFO waits behind it.
-  wire [143:0] q_din_op = {24'd0, t_cap[1][11:0], t_cap[0][11:0], {4{h_push_data}},
+  wire [143:0] q_din_op = {24'd0, t_cent[1], t_cent[0], {4{h_push_data}},
                            s_hd[3], s_hd[2], s_hd[1], s_hd[0]};
   fifo_pool #(.NF(12), .MODE(0), .TXN(1), .TXNM(12'h00f), .PART(1), .SKID(1)) u_pool (.clk(clk), .rst_n(rst_n_s),
     .cfg_we(we[6] && !ca[4]), .cfg_addr(ca[4:0]), .cfg_wdata(cw), .push(q_push), .din(q_din), .push_ready(q_pr),
