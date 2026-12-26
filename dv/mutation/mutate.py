@@ -1,10 +1,10 @@
 #!/usr/bin/env python3
 """Can the checks fail, and can they pass? Runs tests on edited scratch copies of src/.
 
-  dv/mutation/mutate.py [name-filter ...] [--rtl DIR] [--fixes] [--jobs J]
+  dv/mutation/mutate.py [name-filter ...] [--rtl DIR] [--jobs J]
 
 MUTANTS: one deliberate bug each; at least one of the listed tests must fail.
-FIXES:   a trial correction of a known bug; the listed tests, which fail on G1, must pass.
+NEXT:    a trial version of an approved change that is not built yet; the listed tests must pass.
 The copies live in dv/build/mut_*; src/ is never touched. Trial fixes are evidence, not proposals.
 """
 import argparse, os, shutil, sys
@@ -22,7 +22,7 @@ W = lambda n: (S, "test_wiring", n)
 E, V, F, B = "tia/tia_engine.v", "tia/tia_events.v", "fifo_pool/fifo_pool.v", "fabric/tia_fabric.v"
 TOP, SPI, CT = "tt_um_0xshyamravi_amber.v", "host_spi/host_spi.v", "control/amber_ctrl.v"
 
-# bugs in the logic that rtl/host-pin-fixes added; run with --fixes and --rtl
+# bugs in the logic that rtl/host-pin-fixes added
 FIX_MUTANTS = [
     ("fx_en_oe", "pins/gpio_pin.v", "oe <= en & (", "oe <= (", [P("v83_pins_enable"), P("v79_pads_after_reset")]),
     ("fx_en_out", "pins/gpio_pin.v", "q  <= en & (mode != 3) & v;", "q  <= (mode != 3) & v;", [P("v83_pins_enable")]),
@@ -70,7 +70,7 @@ MUTANTS = [
     ("top_ev_order", TOP, "t_ev[5], t_ev[4], t_ev[3], t_ev[2], t_ev[1], t_ev[0]};", "t_ev[4], t_ev[5], t_ev[3], t_ev[2], t_ev[1], t_ev[0]};", [W("wiring")]),
     ("top_rdback_shift", TOP, "{21'd0, f_so, f_ev", "{20'd0, f_so, f_ev, 1'b0", [W("wiring")]),
     ("top_word1", TOP, "t_ovf, t_busy, t_ready, t_fire", "t_ovf, t_busy, t_fire, t_ready", [W("wiring_events_status")]),
-    ("pin_od_drives", "pins/gpio_pin.v", "q  <= (mode == 3) ? 1'b0 : v;", "q  <= v;", [P("output_modes")]),
+    ("pin_od_drives", "pins/gpio_pin.v", "q  <= en & (mode != 3) & v;", "q  <= en & v;", [P("output_modes")]),
     ("pin_set_wins", "pins/pin_setclr.v", "sr <= (sr | set) & ~clr;", "sr <= (sr & ~clr) | set;", [P("set_clear")]),
     ("codec_ls_rx", "pins/pair_codec.v", "((j & ~ls) | (k & ls))", "j", [P("codec_usb")]),
 ]
@@ -88,14 +88,6 @@ G14P = (TOP, "t_ev[1][1], t_ev[0][1], h_push[3:0], s_rxv}", "t_ev[1][1] & gate, 
 G14T = (TOP, ".tx_valid(!q_empty[4 + k])", ".tx_valid(!q_empty[4 + k] & gate)")
 FX14 = ("R-FIX-14", [G14, G14P, G14T], [H("v99_start_gate")])
 NEXT = [FX11, FX12, FX13, FX14]            # approved, not yet in design's branches
-FIXES = NEXT + [
-    ("DV-01+02", [M1, M2], [H("v72_map_mapped_first"), H("v72_map_reverse"), H("v72_local_mux_write"), H("v72_xbar_alias")]),
-    ("H1", [(SPI, "              if (!empty[x[PW-1:0]]) pop[x[PW-1:0]] <= 1'b1;\n", ""),
-            (SPI, "              tx <= pbuf[7:0]; popst <= 0;", "              tx <= pbuf[7:0]; popst <= 0; if (pvalid) pop[x[PW-1:0]] <= 1'b1;")],
-     [H("v75_pop_exact_frames"), H("v75_pop_single"), H("v75_pop_until_empty")]),
-    ("H5", [(CT, "else if (ctrl_we) begin ctrl <= ctrl_wdata[8:0] & 9'h1fd;", "else if (ctrl_we) begin ctrl <= ctrl_wdata[8:0] & (ctrl_wdata[1] ? 9'h1fc : 9'h1fd);")], [H("v77_soft_reset")]),
-    ("G-D4", [("pins/gpio_pin.v", "cnt == cfg[1:0] - 1", "cnt == cfg[1:0]")], [P("v81_filter")]),
-]
 
 
 # wrong versions of R-FIX-14, each must fail V-99
@@ -118,12 +110,11 @@ def copy(name, edits, rtl):
 
 def main():
     p = argparse.ArgumentParser(); p.add_argument("filter", nargs="*")
-    p.add_argument("--fixes", action="store_true")
     p.add_argument("--rtl", default=str(runner.ROOT)); p.add_argument("--jobs", type=int, default=max(1, (os.cpu_count() or 2) - 2)); a = p.parse_args()
     pick = lambda n: not a.filter or any(x in n for x in a.filter)
-    work = [("mutant", n, [(f, o, w)], t) for n, f, o, w, t in (FIX_MUTANTS if a.fixes else MUTANTS) if pick(n)]
-    work += [("fix", n, e, t) for n, e, t in (NEXT if a.fixes else FIXES) if pick(n) and t]
-    work += [("mutant", n, e, t) for n, e, t in GATE_MUTANTS if a.fixes and pick(n)]
+    work = [("mutant", n, [(f, o, w)], t) for n, f, o, w, t in MUTANTS + FIX_MUTANTS if pick(n)]
+    work += [("fix", n, e, t) for n, e, t in NEXT if pick(n) and t]
+    work += [("mutant", n, e, t) for n, e, t in GATE_MUTANTS if pick(n)]
     dirs = {n: copy(n, e, a.rtl) for _, n, e, _ in work}
     jobs = [(k, n, t) for k, n, _, tests in work for t in tests]
     # build once per copy and top, before the parallel runs share it

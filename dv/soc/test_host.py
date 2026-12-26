@@ -1,5 +1,5 @@
 """Host interface, V-70 to V-80 (Arch_input_DV file 05), against host datasheet v0.4. Every assertion is the
-datasheet's behaviour; the ones G1 is known to miss are listed in dv/expected_g1.txt."""
+datasheet's behaviour; the ones this RTL is known to miss are listed in dv/known_failures.txt."""
 import cocotb
 from cocotb.handle import Force, Release
 from cocotb.triggers import FallingEdge, RisingEdge, Timer

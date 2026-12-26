@@ -1,0 +1,12 @@
+# Tests that check the datasheet and fail on the RTL of this branch, because an approved change is not built yet.
+# Test name, then the reason. run.py shows them as "known"; "FIXED" means: remove the line. --spec ignores this list.
+# The list for G1 is on branch dv/g1-bench.
+v94_se1_event          R-FIX-11 (approved, DV-05): SE1 event is a level
+v75_pop_fifo_10_11     R-OP-1 (approved): the matchers push into FIFOs 10 and 11
+v91_tia_entries        R-PUSH (approved): the TIA does not wait for push_ready
+v88_load_sequence      R-FIX-13 (approved, DV-06): events from before the start are kept
+v96_start_clears_events  R-FIX-13 (approved, DV-06)
+v95_interrupt_set_wins  R-FIX-12 (approved)
+v96_all_positions      R-FIX-13 (approved, DV-06)
+v98_start_with_active_inputs  R-FIX-13 (approved, DV-06)
+v99_start_gate         R-FIX-14 (approved, DV-07)

@@ -5,9 +5,9 @@
 
 --programs   lockstep programs per seed (each 2,000 clocks)
 --rtl        run on another copy of the repo (its src/), for example a design branch
---spec       do not excuse the known G1 deviations listed in expected_g1.txt
+--spec       do not excuse the known failures listed in known_failures.txt
 --vcd        write a waveform per test (one test at a time is sensible)
-Exit code 0 only if every test passed or is a known G1 deviation that still fails. Logs: dv/build/<top>_<hash>/run_*/log.txt
+Exit code 0 only if every test passed or is a known failure that still fails. Logs: dv/build/<top>_<hash>/run_*/log.txt
 """
 import argparse, os, sys, time
 from concurrent.futures import ThreadPoolExecutor
@@ -50,7 +50,7 @@ def main():
     p.add_argument("--spec", action="store_true"); p.add_argument("--vcd", action="store_true"); p.add_argument("-v", action="store_true")
     a = p.parse_args()
     js, t0, bad, cov, kn = jobs(a), time.time(), [], {}, 0
-    known = {} if a.spec else dict(l.split(None, 1) for l in (runner.DV / "expected_g1.txt").read_text().splitlines() if l and l[0] != "#")
+    known = {} if a.spec else dict(l.split(None, 1) for l in (runner.DV / "known_failures.txt").read_text().splitlines() if l and l[0] != "#")
     if not a.vcd:
         for top in {j[0][0]: j[0] for j in js}.values(): runner.build(*top, rtl=a.rtl)
 
