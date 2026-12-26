@@ -21,38 +21,7 @@ module tb_operators;
   reg [1:0] tc = 0; always @(posedge clk) tc <= tc + 1'b1;
   wire tick4 = tc == 2'd3;
 
-  // ---------------- timer ----------------
-  reg [1:0] tsin = 0; reg ttick = 1;
-  wire [2:0] tso; wire [1:0] tev; wire [23:0] tcap;
-  op_timer #(.W(24), .FULL(1), .LATCH(LATCH)) u_tim (.clk(clk), .rst_n(rst_n), .cfg_we(we[0]), .cfg_addr(ca),
-    .cfg_wdata(cd), .tick(ttick), .sin(tsin), .sout(tso), .ev(tev), .cap(tcap), .cap_en(1'b1), .cap_gone(1'b1), .cap_push(), .cap_lost());
-  // twin without the capture register (CAP = 0): same events and outputs, cap stays 0
-  wire [2:0] tso0; wire [1:0] tev0; wire [23:0] tcap0; integer tmis = 0, tcapnz = 0;
-  op_timer #(.W(24), .FULL(1), .CAP(0), .LATCH(LATCH)) u_tim0 (.clk(clk), .rst_n(rst_n), .cfg_we(we[0]), .cfg_addr(ca),
-    .cfg_wdata(cd), .tick(ttick), .sin(tsin), .sout(tso0), .ev(tev0), .cap(tcap0), .cap_en(1'b1), .cap_gone(1'b1), .cap_push(), .cap_lost());
-  always @(negedge clk) if (rst_n) begin
-    if ({tso0, tev0} !== {tso, tev}) tmis = tmis + 1;
-    if (tcap0 !== 0) tcapnz = tcapnz + 1;
-  end
-  function [255:0] tcfg(input [23:0] P, input [23:0] T, input [2:0] mode, input [1:0] edg);
-    tcfg = {201'b0, 1'b0, 1'b0, edg, mode, T, P};
-  endfunction
   integer nl, nt, nh, i, k, t0, t1;
-
-  // ---------------- SerDes TX -> RX (UART 8E1) ----------------
-  wire [2:0] txo, rxo; wire [1:0] txev, rxev; wire tx_take, rx_valid; wire [31:0] rx_word;
-  reg [31:0] tx_word = 0; reg tx_valid = 0;
-  wire line = txo[0];
-  op_serdes #(.WMAX(32), .FULL(1), .LATCH(LATCH)) u_tx (.clk(clk), .rst_n(rst_n), .cfg_we(we[1]), .cfg_addr(ca),
-    .cfg_wdata(cd), .sin({1'b0, tick4, 1'b0}), .sout(txo), .ev(txev), .tx_word(tx_word), .tx_valid(tx_valid),
-    .tx_take(tx_take), .rx_word(), .rx_valid());
-  op_serdes #(.WMAX(32), .FULL(1), .LATCH(LATCH)) u_rx (.clk(clk), .rst_n(rst_n), .cfg_we(we[2]), .cfg_addr(ca),
-    .cfg_wdata(cd), .sin({line, tick4, line}), .sout(rxo), .ev(rxev), .tx_word(32'd0), .tx_valid(1'b0),
-    .tx_take(), .rx_word(rx_word), .rx_valid(rx_valid));
-  // {abe, lde, podd, par, sufval, nsuf, preval, npre, hb, dir, msb, lm1[4:0]}
-  function [255:0] scfg(input dir, input [1:0] lde);
-    scfg = {232'b0, 2'b00, lde, 1'b0, 1'b1, 1'b1, 3'd1, 1'b0, 2'd1, 1'b0, dir, 1'b0, 5'd7};
-  endfunction
 
   // ---------------- run counter: stuff (insert) -> unstuff (delete) ----------------
   reg [63:0] rsrc; integer rsi = 0, rci = 0; reg [63:0] rcol = 0;
@@ -115,36 +84,6 @@ module tb_operators;
   reg [7:0] msg [0:8];
   initial begin
     #22 rst_n = 1;
-    // ===== timer =====
-    wcfg(0, tcfg(24'h200000, 0, 3'd0, 2'd0), 4);                       // rate: carry every 8 ticks
-    nl = 0; repeat (80) begin @(posedge clk); #1 if (tso[0]) nl = nl + 1; end
-    check("timer rate leads in 80", nl, 10);
-    wcfg(0, tcfg(24'd9, 24'd4, 3'd1, 2'd0), 4);                         // clock: period 10, level 4/10
-    repeat (20) @(posedge clk);
-    nl = 0; nt = 0; nh = 0;
-    repeat (100) begin @(posedge clk); #1 nl = nl + tso[0]; nt = nt + tso[1]; nh = nh + tso[2]; end
-    check("timer clock leads", nl, 10); check("timer clock trails", nt, 10); check("timer clock level", nh, 40);
-    wcfg(0, tcfg(24'hffffff, 0, 3'd5, 2'd1), 4);                        // capture on rising sin0
-    for (k = 0; k < 3; k = k + 1) begin
-      repeat (36) @(posedge clk); #1 tsin[0] = 1; @(posedge clk); #1 tsin[0] = 0;
-      @(posedge clk); @(posedge clk); #1 if (k == 1) t0 = tcap; if (k == 2) t1 = tcap;
-    end
-    check("timer capture period", t1, t0); if (t0 < 30 || t0 > 40) begin $display("FAIL capture value %0d", t0); errors = errors + 1; end
-    wcfg(0, tcfg(24'd20, 0, 3'd6, 2'd3), 4);                            // timeout 20, any edge restarts
-    nl = 0;
-    for (k = 0; k < 10; k = k + 1) begin repeat (8) begin @(posedge clk); #1 nl = nl + tev[1]; end tsin[0] = ~tsin[0]; end
-    check("timeout while active", nl, 0);
-    repeat (60) begin @(posedge clk); #1 nl = nl + tev[1]; end
-    check("timeout once", nl, 1);
-    // ===== SerDes UART 8E1 =====
-    wcfg(1, scfg(1, 2'd0), 2); wcfg(2, scfg(0, 2'd2), 2);               // RX starts on falling edge of the line
-    for (k = 0; k < 4; k = k + 1) begin
-      @(posedge clk); #1 tx_word = 8'hA5 ^ (k * 8'h37); tx_valid = 1;
-      @(posedge clk); while (!tx_take) @(posedge clk); #1 tx_valid = 0;
-      t0 = 0; while (!rx_valid && t0 < 400) begin @(posedge clk); t0 = t0 + 1; end
-      #1 check("uart rx word", rx_word[7:0], 8'hA5 ^ (k * 8'h37)); check("uart parity err", rxev[1], 0);
-      repeat (12) @(posedge clk);
-    end
     // ===== run counter stuffing: N = 6 ones (val 3), insert -> delete =====
     rsrc = 64'hFFF0_FF3F_0FFF_FFA5;
     wcfg(3, {235'b0, 2'd3, 2'd1, 1'b1, 16'd6}, 2);                       // insert, tick input, count ones
@@ -218,7 +157,6 @@ module tb_operators;
     check("preamble+SFD match events", npm, 1); check("matcher tag", pb_tag, 4'hA);
 
     // ===== T2b variants =====
-    check("timer CAP=0 twin mismatches", tmis, 0); check("timer CAP=0 cap nonzero", tcapnz, 0);
     check("glue LOC=1 twin mismatches", gmis, 0);
     wcfg(10, {250'b0, 2'd2, 2'd1, 2'd3}, 1);                              // mux0 <- src 3, mux1 <- 1, mux2 <- 2
     for (i = 0; i < 16; i = i + 1) begin

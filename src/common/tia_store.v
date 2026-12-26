@@ -5,14 +5,16 @@
 // (D-QUIESCE), so paths launched from these latches are declared false in STA.
 module tia_store #(
   parameter W = 8,
-  parameter LATCH = 0
+  parameter LATCH = 0,
+  parameter KEEP = 1             // 1: keep every bit and its net name m (src/pnr/amber.sdc finds the TIA's settings
+                                 //    by it); 0: synthesis may drop bits that nothing reads
 ) (
   input              clk,
   input              en,
   input      [W-1:0] d,
   output     [W-1:0] q
 );
-  (* keep *) reg [W-1:0] m;
+  (* keep = KEEP *) reg [W-1:0] m;
   assign q = m;
   generate
     if (LATCH == 0) begin : g_ff

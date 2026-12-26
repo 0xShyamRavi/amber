@@ -22,6 +22,8 @@ t() {  # testbench [PARAM=value ...]
 }
 for l in 1 2; do t tb_operators LATCH=$l; done
 t tb_operators_oreg
+for l in 1 2; do t tb_op_timer LATCH=$l; done
+for l in 1 2; do t tb_op_serdes LATCH=$l; done
 t tb_xbar M=53 N=58 C=1 LATCH=2 OREG=0
 t tb_xbar M=24 N=20 C=2 LATCH=2 OREG=1
 t tb_xbar C=2 CTXREG=1 LATCH=2 CTXMODE=1
